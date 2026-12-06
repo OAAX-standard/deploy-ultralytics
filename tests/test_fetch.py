@@ -14,7 +14,6 @@ from helpers import TARGET, TARGET_NAME, run
 
 from deploy_ultralytics.fetch import ARTIFACTS_ENV_VAR
 
-TOOLCHAIN_ARCHIVE = f"oaax-{TARGET.vendor.lower()}-toolchain.tar"
 RUNTIME_ARCHIVE = {
     "lib/libRuntimeLibrary.so": b"not really a shared library",
     "lib/libdependency.so": b"a library the runtime needs",
@@ -30,7 +29,7 @@ def artifacts(tmp_path):
     if (platform.system(), platform.machine()) != ("Linux", "x86_64"):
         pytest.skip("the local artifact layout in this test is for the Linux x86_64 runtime")
     store = tmp_path / "store"
-    archive = store / "runtimes" / TARGET.version / TARGET.vendor / "x86_64" / "Ubuntu" / "library.tar.gz"
+    archive = store / TARGET.runtime_store_path
     archive.parent.mkdir(parents=True)
     with tarfile.open(archive, "w:gz") as tar:
         for name, content in RUNTIME_ARCHIVE.items():
@@ -47,7 +46,7 @@ def with_store(store):
 def test_fetch_places_the_runtime_and_tags_the_loaded_toolchain_image(tmp_path, artifacts, toolchain_image):
     # The archive carries the image under the vendor's own tag, not the name in the target config.
     vendor_tag = "oaax-fetch-test-vendor:latest"
-    image_archive = artifacts / "conversion-toolchain" / TARGET.version / TARGET.vendor / TOOLCHAIN_ARCHIVE
+    image_archive = artifacts / TARGET.toolchain_store_path
     image_archive.parent.mkdir(parents=True)
     subprocess.run(["docker", "tag", toolchain_image, vendor_tag], check=True)
     with image_archive.open("wb") as out:
@@ -75,7 +74,7 @@ def test_fetch_names_the_missing_artifact(tmp_path, artifacts):
     result = run(tmp_path, "fetch", TARGET_NAME, "--output", str(tmp_path / "out"), env=with_store(artifacts))
 
     assert result.returncode != 0
-    assert TOOLCHAIN_ARCHIVE in result.stderr
+    assert TARGET.toolchain_store_path in result.stderr
     assert ARTIFACTS_ENV_VAR in result.stderr
 
 
@@ -84,7 +83,7 @@ def test_fetch_resumes_a_download_the_store_cuts_short(tmp_path, artifacts):
         result = run(tmp_path, "fetch", TARGET_NAME, "--output", str(tmp_path / "out"), env=with_store(url))
 
     # This store has no toolchain archive: fetch gets that far only if it got the whole runtime.
-    assert TOOLCHAIN_ARCHIVE in result.stderr
+    assert TARGET.toolchain_store_path in result.stderr
     _assert_runtime_placed(tmp_path)
 
 

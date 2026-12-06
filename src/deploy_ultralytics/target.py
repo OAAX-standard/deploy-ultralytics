@@ -31,8 +31,8 @@ class TargetConfig:
     std: tuple[float, ...]
     iou_threshold: float
     store_url: str
-    version: str
-    vendor: str
+    runtime_store_path: str
+    toolchain_store_path: str
     toolchain_image: str
     toolchain_input: ToolchainInput
     bundle_dir: Path
@@ -58,8 +58,8 @@ def load_target(name: str) -> TargetConfig:
         std=tuple(normalization["std"]),
         iou_threshold=raw.get("iou_threshold", DEFAULT_IOU_THRESHOLD),
         store_url=raw["source"]["store_url"],
-        version=raw["source"]["version"],
-        vendor=raw["source"]["vendor"],
+        runtime_store_path=raw["source"]["runtime"],
+        toolchain_store_path=raw["source"]["toolchain"],
         toolchain_image=raw["toolchain"]["image"],
         toolchain_input=toolchain_input,
         bundle_dir=path.parent / "bundle",

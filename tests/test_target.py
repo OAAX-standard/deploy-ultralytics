@@ -5,7 +5,11 @@ import pytest
 from deploy_ultralytics import target
 
 SOURCE_AND_TOOLCHAIN = {
-    "source": {"store_url": "https://example.invalid", "version": "1.0.0", "vendor": "X"},
+    "source": {
+        "store_url": "https://example.invalid",
+        "runtime": "runtimes/x/library.tar.gz",
+        "toolchain": "toolchains/x/toolchain.tar",
+    },
     "toolchain": {"image": "x-toolchain:1.0.0", "input": "model", "converted_model_extension": "bin"},
 }
 
