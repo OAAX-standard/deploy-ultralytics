@@ -5,8 +5,8 @@
   "iou_threshold": 0.9,
   "source": {
     "store_url": "https://oaax.nbg1.your-objectstorage.com",
-    "version": "2.0.0",
-    "vendor": "INTEL"
+    "runtime": "runtimes/2.0.0/INTEL/x86_64/Ubuntu/library.tar.gz",
+    "toolchain": "conversion-toolchain/2.0.0/INTEL/oaax-intel-toolchain.tar"
   },
   "toolchain": {
     "image": "oaax-intel-toolchain:2.0.0",

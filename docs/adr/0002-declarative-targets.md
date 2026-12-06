@@ -31,5 +31,11 @@ is the difference between their two directories, which a reader can compare dire
   it tags each loaded toolchain image with the name in the target config, whatever tag the vendor
   gave the image.
 - We add a variant only when a target needs it. The DeepX needs that the current variants do not
-  cover (a toolchain config that depends on the model, calibration data, a different runtime path
-  in the artifact store) wait for the DeepX target.
+  cover (a toolchain config that depends on the model, calibration data) wait for the DeepX target.
+  *Amended 2026-12-06:* the runtime path in the artifact store is no longer a DeepX need. The next
+  consequence covers it.
+- *Added 2026-12-06:* each target config gives the paths of its runtime archive and its toolchain
+  in the artifact store. `fetch` does not calculate these paths from the vendor and the version.
+  The NVIDIA target showed the cause: its runtime directory (`NVIDIA_ORT`) is not its toolchain
+  directory (`NVIDIA`), and one vendor publishes more than one runtime build. Thus the paths
+  differ by need, and they are data in the target config.

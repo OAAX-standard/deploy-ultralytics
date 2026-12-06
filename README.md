@@ -53,11 +53,11 @@ deploy-ultralytics fetch cpu
 `fetch` downloads a target's runtime archive and toolchain image archive from the OAAX release
 artifact store. It extracts the runtime archive into `runtimes/cpu/` (under `--output`, default:
 the current directory) and prints the path of `libRuntimeLibrary.so` in it. It loads the toolchain
-image into Docker and tags the image with the name in the target's `target.json`. The store URL,
-the version and the vendor also come from `target.json`.
+image into Docker and tags the image with the name in the target's `target.json`. The store URL
+and the paths of the two archives in the store also come from `target.json`.
 
-To use another store, set `DEPLOY_ULTRALYTICS_ARTIFACTS` to a local directory or a URL laid out
-the same way:
+To use another store, set `DEPLOY_ULTRALYTICS_ARTIFACTS` to a local directory or a URL that holds
+the archives at the same paths. For `cpu`:
 
 ```
 runtimes/2.0.0/CPU/x86_64/Ubuntu/library.tar.gz
