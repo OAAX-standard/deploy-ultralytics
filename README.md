@@ -117,7 +117,7 @@ the variable is not set.
 | ------ | ------- |
 | [CPU](src/deploy_ultralytics/targets/cpu/README.md#walkthrough) | export -> convert -> detect verified in CI |
 | [Intel](src/deploy_ultralytics/targets/intel/README.md#walkthrough) | export -> convert -> detect verified in CI |
-| NVIDIA | pending |
+| [NVIDIA](src/deploy_ultralytics/targets/nvidia-ort/README.md#walkthrough) | pending |
 | DeepX  | pending |
 
 The Intel runtime reports the model input, and `detect` checks against that report. The CPU runtime

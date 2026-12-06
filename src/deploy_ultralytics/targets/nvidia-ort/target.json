@@ -1,0 +1,16 @@
+{
+  "element_type": "float32",
+  "layout": "NCHW",
+  "normalization": { "mean": [0, 0, 0], "std": [255, 255, 255] },
+  "iou_threshold": 0.9,
+  "source": {
+    "store_url": "https://oaax.nbg1.your-objectstorage.com",
+    "runtime": "runtimes/2.0.0/NVIDIA_ORT/x86_64/Ubuntu/library-cuda_13.tar.gz",
+    "toolchain": "conversion-toolchain/2.0.0/NVIDIA/oaax-nvidia-onnxruntime-toolchain.tar"
+  },
+  "toolchain": {
+    "image": "oaax-nvidia-ort-toolchain:2.0.0",
+    "input": "model",
+    "converted_model_extension": "onnx"
+  }
+}
