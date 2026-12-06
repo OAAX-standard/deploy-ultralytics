@@ -7,20 +7,40 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
     name: test (${{ matrix.target }})
-    runs-on: ubuntu-24.04
+    # nvidia-ort needs the paid GPU runner, so it runs on a push to main and on a manual run only:
+    # on pull requests, a fork could then use the runner.
+    runs-on: ${{ matrix.target == 'nvidia-ort' && 'nvidia-linux-x86_64' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        target: [cpu, intel]
+        target: ${{ fromJSON(github.event_name == 'pull_request' && '["cpu", "intel"]' || '["cpu", "intel", "nvidia-ort"]') }}
     env:
       DEPLOY_ULTRALYTICS_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v4
+
+      # The driver version decides which runtime build the target can use.
+      - name: Show the GPU and its driver
+        if: matrix.target == 'nvidia-ort'
+        run: nvidia-smi
+
+      # The runtime archive does not hold the CUDA 13 libraries: install them as the target README says.
+      - name: Install the CUDA 13 libraries
+        if: matrix.target == 'nvidia-ort'
+        run: |
+          . /etc/os-release
+          wget -q "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu${VERSION_ID//./}/x86_64/cuda-keyring_1.1-1_all.deb"
+          sudo dpkg -i cuda-keyring_1.1-1_all.deb
+          sudo apt-get update -q
+          sudo apt-get install -y -q cuda-cudart-13-0 libcublas-13-0 libcufft-13-0
+          sudo ldconfig
+          ldconfig -p | grep -F libcublas.so.13
 
       - uses: astral-sh/setup-uv@v6
         with:
