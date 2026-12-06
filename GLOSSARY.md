@@ -25,6 +25,12 @@ _Avoid_: Archive, package, model zip
 The OAAX shared library that loads a converted model and runs inference on a target.
 _Avoid_: Runtime library, backend
 
+**Runtime build**:
+One of several runtime archives that a vendor publishes for the same target and platform, built
+against different versions of a system library (e.g. CUDA 13 or CUDA 11 for NVIDIA). A target uses
+exactly one runtime build.
+_Avoid_: Variant (that word names the closed set of options a target config chooses from), flavour
+
 **Converted model**:
 The toolchain's output for one model and one target (e.g. ONNX for CPU, a zip of OpenVINO IR for
 Intel, `.dxnn` for DeepX).
