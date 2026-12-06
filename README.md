@@ -7,7 +7,8 @@ Run an Ultralytics YOLO detection model on several AI accelerators through
 only the conversion step differs.
 
 > Status: on every push, CI runs the Walkthrough and the test suite of the CPU and Intel targets.
-> Both targets are verified; see [Targets](#targets).
+> On every push to `main`, CI also runs them for the NVIDIA target on a GPU. The three targets are
+> verified; see [Targets](#targets).
 
 ## Walkthrough
 
@@ -117,7 +118,7 @@ the variable is not set.
 | ------ | ------- |
 | [CPU](src/deploy_ultralytics/targets/cpu/README.md#walkthrough) | export -> convert -> detect verified in CI |
 | [Intel](src/deploy_ultralytics/targets/intel/README.md#walkthrough) | export -> convert -> detect verified in CI |
-| [NVIDIA](src/deploy_ultralytics/targets/nvidia-ort/README.md#walkthrough) | pending |
+| [NVIDIA](src/deploy_ultralytics/targets/nvidia-ort/README.md#walkthrough) | export -> convert -> detect verified in CI on a T4 GPU |
 | DeepX  | pending |
 
 The Intel runtime reports the model input, and `detect` checks against that report. The CPU runtime
