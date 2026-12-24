@@ -39,13 +39,21 @@ def _area(box):
     return (box[2] - box[0]) * (box[3] - box[1])
 
 
+# One line for each reference detection, for the terminal summary in conftest.py.
+AGREEMENT = []
+
+
 def assert_matches_reference_detections(detections):
     """Every reference detection has a detection of its class overlapping it by the target's IoU threshold."""
     threshold = TARGET.iou_threshold
     reference = json.loads((FIXTURES / "test-image.yolov8n.json").read_text())["detections"]
+    matches = []
     for expected in reference:
-        best = max(
-            (iou(expected["box"], d["box"]) for d in detections if d["class"] == expected["class"]),
-            default=0,
-        )
-        assert best >= threshold, f"no class {expected['class']} detection matches {expected}"
+        same_class = [d for d in detections if d["class"] == expected["class"]]
+        best = max(same_class, key=lambda d: iou(expected["box"], d["box"]), default=None)
+        overlap = iou(expected["box"], best["box"]) if best else 0
+        score_difference = abs(expected["score"] - best["score"]) if best else None
+        matches.append((expected, overlap))
+        AGREEMENT.append((expected["class"], overlap, score_difference))
+    for expected, overlap in matches:
+        assert overlap >= threshold, f"no class {expected['class']} detection matches {expected}"
