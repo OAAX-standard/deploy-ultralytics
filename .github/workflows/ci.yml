@@ -48,6 +48,7 @@ jobs:
           head -5 calibration.list
           echo "licence or readme files:" ; grep -iE 'licen|readme|notice|copying|\.txt$|\.md$' calibration.list || echo none
           mkdir calibration ; tar xzf calibration.tar.gz -C calibration
+          cat calibration/calibration_dataset/LICENSE.txt ; echo ; head -5 calibration/calibration_dataset/*.csv
 
       - name: Toolchain image
         run: |
