@@ -1,74 +1,93 @@
+# PROTOTYPE, branch prototype/deepx only: convert yolov8n for DEEPX on a standard hosted runner.
+# See prototype/deepx/README.md. Started by hand.
 name: CI
 
 permissions:
   contents: read
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 jobs:
-  test:
-    name: test (${{ matrix.target }})
-    # nvidia-ort needs the paid GPU runner, so it runs on a push to main and on a manual run only:
-    # on pull requests, a fork could then use the runner.
-    runs-on: ${{ matrix.target == 'nvidia-ort' && 'nvidia-linux-x86_64' || 'ubuntu-24.04' }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJSON(github.event_name == 'pull_request' && '["cpu", "intel"]' || '["cpu", "intel", "nvidia-ort"]') }}
+  convert:
+    name: prototype (deepx conversion)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
     env:
-      DEPLOY_ULTRALYTICS_TARGET: ${{ matrix.target }}
+      STORE: https://oaax.nbg1.your-objectstorage.com
+      TOOLCHAIN: conversion-toolchain/2.1.1/DEEPX/oaax-deepx-toolchain.tar
+      # From the release notes of deepx-acceleration v2.1.1.
+      TOOLCHAIN_SHA256: a7ce8a6ffb152adf49a8c1c8e486d9170eb8cfd8cd85190429ebfd5c02e294b7
+      CALIBRATION_URL: https://sdk.deepx.ai/dataset/calibration_dataset.tar.gz
     steps:
       - uses: actions/checkout@v4
 
-      # The driver version decides which runtime build the target can use.
-      - name: Show the GPU and its driver
-        if: matrix.target == 'nvidia-ort'
-        run: nvidia-smi
-
-      # The runtime archive does not hold the CUDA 13 libraries: install them as the target README says.
-      - name: Install the CUDA 13 libraries
-        if: matrix.target == 'nvidia-ort'
+      - name: Free disk space
         run: |
-          . /etc/os-release
-          wget -q "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu${VERSION_ID//./}/x86_64/cuda-keyring_1.1-1_all.deb"
-          sudo dpkg -i cuda-keyring_1.1-1_all.deb
-          sudo apt-get update -q
-          sudo apt-get install -y -q cuda-cudart-13-0 libcublas-13-0 libcufft-13-0
-          sudo ldconfig
-          ldconfig -p | grep -F libcublas.so.13
+          df -h / ; free -m ; nproc
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.10"
 
-      - name: Install the package
-        run: uv sync --locked --extra test
-
-      # The target's Walkthrough is the proof that the documented commands work: run them as written.
-      # Its fetch also provides the runtime and the toolchain image the test suite needs.
-      - name: Run the target's Walkthrough
+      - name: Export yolov8n
         run: |
-          awk '/^## /{inside = ($0 == "## Walkthrough")} inside' src/deploy_ultralytics/targets/${{ matrix.target }}/README.md \
-            | grep '^\(deploy-ultralytics \(fetch\|export\|convert\|detect\) \|export DEPLOY_ULTRALYTICS_RUNTIME=\)' > walkthrough.sh
-          test "$(wc -l < walkthrough.sh)" -eq 5
-          uv run bash -e -x walkthrough.sh
-          test -s test-image.detections.json
-          test -s test-image.annotated.jpg
-          echo "DEPLOY_ULTRALYTICS_RUNTIME=$PWD/runtimes/${{ matrix.target }}/libRuntimeLibrary.so" >> "$GITHUB_ENV"
+          uv sync --locked
+          uv run deploy-ultralytics export yolov8n --output exported
+          sha256sum exported/*
 
-      # The detect and convert tests skip when the runtime or toolchain is missing; in CI that
-      # would hide a broken fetch, so any skipped test fails the job.
-      - name: Run the test suite
-        # An explicit bash shell adds pipefail, so a pytest failure is not lost in the tee.
-        shell: bash
+      - name: Calibration archive
         run: |
-          uv run pytest -rs | tee pytest.log
-          if grep -q '^SKIPPED' pytest.log; then
-            echo "::error::tests were skipped; CI must run every test"
-            exit 1
-          fi
+          curl -fsSL --retry 5 --retry-all-errors -o calibration.tar.gz "$CALIBRATION_URL"
+          ls -l calibration.tar.gz ; sha256sum calibration.tar.gz
+          tar tzf calibration.tar.gz > calibration.list
+          echo "entries: $(wc -l < calibration.list)"
+          echo "by extension:" ; grep -v '/$' calibration.list | sed 's/.*\.//' | sort | uniq -c | sort -rn | head
+          head -5 calibration.list
+          echo "licence or readme files:" ; grep -iE 'licen|readme|notice|copying|\.txt$|\.md$' calibration.list || echo none
+          mkdir calibration ; tar xzf calibration.tar.gz -C calibration
+
+      - name: Toolchain image
+        run: |
+          # The store can cut a response short: resume until the download is complete.
+          for attempt in 1 2 3 4 5 6 7 8; do
+            curl -fsSL -C - -o toolchain.tar "$STORE/$TOOLCHAIN" && break
+            echo "attempt $attempt stopped at $(stat -c %s toolchain.tar) bytes" ; sleep 5
+          done
+          echo "$TOOLCHAIN_SHA256  toolchain.tar" | sha256sum -c
+          time docker load -i toolchain.tar
+          rm toolchain.tar
+          docker images ; df -h /
+
+      - name: Convert
+        run: |
+          mkdir work
+          uv run python prototype/deepx/bundle.py exported/yolov8n.onnx calibration work/yolov8n.zip
+          ( while true; do awk '/MemAvailable/{a=$2} /SwapTotal/{t=$2} /SwapFree/{f=$2} END{print int(a/1024), int((t-f)/1024)}' /proc/meminfo; sleep 5; done > memory.log ) &
+          sampler=$!
+          status=0
+          time docker run --name convert -v "$PWD/work:/app/artifacts" oaax-deepx-toolchain:2.1.1 \
+            /app/artifacts/yolov8n.zip /app/artifacts || status=$?
+          kill $sampler
+          docker inspect convert --format 'exit {{.State.ExitCode}}, killed for memory: {{.State.OOMKilled}}'
+          echo "lowest available memory, MB: $(sort -n memory.log | head -1 | cut -d' ' -f1)"
+          echo "highest swap use, MB: $(cut -d' ' -f2 memory.log | sort -n | tail -1)"
+          ls -l work ; df -h /
+          exit $status
+
+      - name: Collect the result
+        run: |
+          mkdir result
+          cp work/*.dxnn result/yolov8n.deepx.dxnn
+          cp exported/yolov8n.manifest.json result/yolov8n.deepx.manifest.json
+          cp work/convert.log result/
+          sha256sum result/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yolov8n-deepx
+          path: result/
+          retention-days: 1
+          if-no-files-found: error

@@ -1,0 +1,16 @@
+{
+  "element_type": "uint8",
+  "layout": "NHWC",
+  "normalization": { "mean": [0, 0, 0], "std": [1, 1, 1] },
+  "iou_threshold": 0.9,
+  "source": {
+    "store_url": "https://oaax.nbg1.your-objectstorage.com",
+    "runtime": "runtimes/2.1.1/DEEPX/x86_64/Ubuntu/24.04/library-dxrt-v3.5.0.tar.gz",
+    "toolchain": "conversion-toolchain/2.1.1/DEEPX/oaax-deepx-toolchain.tar"
+  },
+  "toolchain": {
+    "image": "oaax-deepx-toolchain:2.1.1",
+    "input": "bundle",
+    "converted_model_extension": "dxnn"
+  }
+}
