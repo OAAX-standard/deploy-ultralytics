@@ -1,4 +1,4 @@
-# PROTOTYPE, branch prototype/deepx only: convert yolov8n for DEEPX on a standard hosted runner.
+# PROTOTYPE, branch prototype/deepx only: convert yolov8n for DEEPX with several calibration settings.
 # See prototype/deepx/README.md. Started by hand.
 name: CI
 
@@ -10,9 +10,9 @@ on:
 
 jobs:
   convert:
-    name: prototype (deepx conversion)
+    name: prototype (deepx calibration variants)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 240
     env:
       STORE: https://oaax.nbg1.your-objectstorage.com
       TOOLCHAIN: conversion-toolchain/2.1.1/DEEPX/oaax-deepx-toolchain.tar
@@ -62,33 +62,53 @@ jobs:
           rm toolchain.tar
           docker images ; df -h /
 
-      - name: Convert
+      # Other images, to compare the variants on more than one photo: 128 COCO train2017 images. They are
+      # not among the calibration images, which come from val2017. A failure here must not stop the job.
+      - name: Reference on other images
+        continue-on-error: true
         run: |
-          mkdir work
-          uv run python prototype/deepx/bundle.py exported/yolov8n.onnx calibration work/yolov8n.zip
-          ( while true; do awk '/MemAvailable/{a=$2} /SwapTotal/{t=$2} /SwapFree/{f=$2} END{print int(a/1024), int((t-f)/1024)}' /proc/meminfo; sleep 5; done > memory.log ) &
-          sampler=$!
-          status=0
-          time docker run --name convert -v "$PWD/work:/app/artifacts" oaax-deepx-toolchain:2.1.1 \
-            /app/artifacts/yolov8n.zip /app/artifacts || status=$?
-          kill $sampler
-          docker inspect convert --format 'exit {{.State.ExitCode}}, killed for memory: {{.State.OOMKilled}}'
-          echo "lowest available memory, MB: $(sort -n memory.log | head -1 | cut -d' ' -f1)"
-          echo "highest swap use, MB: $(cut -d' ' -f2 memory.log | sort -n | tail -1)"
-          ls -l work ; df -h /
-          exit $status
+          mkdir -p result
+          curl -fsSL --retry 5 --retry-all-errors -o coco128.zip \
+            https://github.com/ultralytics/assets/releases/download/v0.0.0/coco128.zip
+          sha256sum coco128.zip ; unzip -q coco128.zip -d images
+          uv run --with onnxruntime python prototype/deepx/reference.py exported/yolov8n.onnx images result/reference.json
 
-      - name: Collect the result
+      - name: Bundles
         run: |
-          mkdir result
-          cp work/*.dxnn result/yolov8n.deepx.dxnn
-          cp exported/yolov8n.manifest.json result/yolov8n.deepx.manifest.json
-          cp work/convert.log result/
-          sha256sum result/*
+          uv run python prototype/deepx/variants.py exported/yolov8n.onnx calibration work
+          mkdir -p result
+          cp exported/yolov8n.manifest.json result/manifest.json
+
+      - name: Fast variants
+        run: bash prototype/deepx/build.sh 1200 baseline linear minmax iqr
+
+      # Uploaded before the slow variants, so that a runner lost to them does not lose these.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deepx-variants-fast
+          path: result/
+          retention-days: 1
+
+      # DEEPX calls these schemes very slow without a GPU.
+      - name: Slow variants
+        run: |
+          for scheme in p3 p4; do
+            bash prototype/deepx/build.sh 3000 $scheme
+            # A second try with 1024 samples only after a quick failure, not after a timeout.
+            if [ ! -s result/models/$scheme.dxnn ] && ! grep -q "^$scheme: TIMED OUT" result/variants.txt; then
+              bash prototype/deepx/build.sh 3000 $scheme-1024
+            fi
+          done
+
+      - name: Summary
+        if: always()
+        run: cat result/variants.txt ; sha256sum result/models/* ; ls -l result
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: yolov8n-deepx
+          name: deepx-variants
           path: result/
           retention-days: 1
           if-no-files-found: error

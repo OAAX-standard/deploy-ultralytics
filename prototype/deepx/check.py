@@ -55,5 +55,7 @@ for expected in reference:
     best = max(same, key=lambda d: iou(expected["box"], d["box"]), default=None)
     overlap = iou(expected["box"], best["box"]) if best else 0.0
     lowest = min(lowest, overlap)
-    print(f"class {expected['class']}: IoU {overlap:.3f}, score {best['score'] if best else '-'} (reference {expected['score']})")
+    print(
+        f"class {expected['class']}: IoU {overlap:.3f}, score {best['score'] if best else '-'} (reference {expected['score']})"
+    )
 print(f"RESULT: OUTPUT OK, lowest IoU {lowest:.3f}, {len(detections)} detections for {len(reference)} references")
