@@ -1,22 +1,10 @@
 import json
-import subprocess
 import zipfile
 
 import pytest
-from helpers import CONVERTED_MODEL, TARGET_NAME, run
+from helpers import CONVERTED_MODEL, STAND_IN_TARGET, TARGET_NAME, run
 
-from deploy_ultralytics import target
 from deploy_ultralytics.cli import main
-
-# A toolchain stand-in: it "converts" its input by copying it to the output directory, so the
-# converted model of a bundle target is the bundle the toolchain received.
-STAND_IN_IMAGE = "deploy-ultralytics-test-toolchain:latest"
-STAND_IN_DOCKERFILE = """\
-FROM busybox:1.36
-RUN mkdir -p /app/output
-ENTRYPOINT ["cp"]
-"""
-STAND_IN_TARGET = "stand-in"
 
 
 def convert(tmp_path, model, out):
@@ -71,27 +59,6 @@ def test_convert_of_a_model_without_its_manifest_says_to_export_it_first(tmp_pat
 
     assert result.returncode != 0
     assert "model.manifest.json" in result.stderr and "export" in result.stderr
-
-
-@pytest.fixture(scope="session")
-def stand_in_image():
-    subprocess.run(["docker", "build", "--tag", STAND_IN_IMAGE, "-"], input=STAND_IN_DOCKERFILE.encode(), check=True)
-    return STAND_IN_IMAGE
-
-
-@pytest.fixture
-def stand_in_bundle_dir(tmp_path, monkeypatch, stand_in_image):
-    """The bundle directory of a temporary target whose toolchain is the stand-in; a test fills it."""
-    targets_dir = tmp_path / "targets"
-    bundle_dir = targets_dir / STAND_IN_TARGET / "bundle"
-    bundle_dir.mkdir(parents=True)
-    config = {
-        "source": {"store_url": "https://example.invalid", "runtime": "unused", "toolchain": "unused"},
-        "toolchain": {"image": stand_in_image, "input": "bundle", "converted_model_extension": "zip"},
-    }
-    (bundle_dir.parent / "target.json").write_text(json.dumps(config))
-    monkeypatch.setattr(target, "TARGETS_DIR", targets_dir)
-    return bundle_dir
 
 
 @pytest.mark.parametrize("resolution", [640, 320])
