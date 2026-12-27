@@ -24,19 +24,21 @@ class FetchError(Exception):
     pass
 
 
-def fetch_target(target_name: str, output_dir: str | Path) -> Path:
+def fetch_target(target_name: str, output_dir: str | Path, runtime_only: bool) -> Path:
     """Download a target's runtime and toolchain image from the OAAX release artifact store.
 
     The runtime is placed in `<output_dir>/runtimes/<target>/` and the toolchain image is
-    loaded into Docker. `DEPLOY_ULTRALYTICS_ARTIFACTS` replaces the store with a local directory
-    or a URL that holds the archives at the same paths. Returns the path of the runtime.
+    loaded into Docker, unless `runtime_only` is set. `DEPLOY_ULTRALYTICS_ARTIFACTS` replaces the
+    store with a local directory or a URL that holds the archives at the same paths. Returns the
+    path of the runtime.
     """
     target = load_target(target_name)
     if (platform.system(), platform.machine()) != ("Linux", RUNTIME_ARCHITECTURE):
         raise FetchError("OAAX runtimes are only available for Linux on x86_64")
     store = os.environ.get(ARTIFACTS_ENV_VAR) or target.store_url
     library = _place_runtime(store, target.runtime_store_path, Path(output_dir) / "runtimes" / target_name)
-    _load_toolchain(store, target.toolchain_store_path, target.toolchain_image)
+    if not runtime_only:
+        _load_toolchain(store, target.toolchain_store_path, target.toolchain_image)
     return library
 
 
