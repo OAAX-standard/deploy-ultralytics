@@ -1,3 +1,4 @@
+import hashlib
 import os
 import platform
 import shutil
@@ -5,11 +6,12 @@ import subprocess
 import tarfile
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import IO
 
-from deploy_ultralytics.target import load_target
+from deploy_ultralytics.target import Calibration, is_image, load_target
 
 ARTIFACTS_ENV_VAR = "DEPLOY_ULTRALYTICS_ARTIFACTS"
 RUNTIME_FILE_NAME = "libRuntimeLibrary.so"
@@ -24,22 +26,29 @@ class FetchError(Exception):
     pass
 
 
-def fetch_target(target_name: str, output_dir: str | Path, runtime_only: bool) -> Path:
-    """Download a target's runtime and toolchain image from the OAAX release artifact store.
+def fetch_target(target_name: str, output_dir: str | Path, runtime_only: bool) -> tuple[Path, Path | None]:
+    """Download a target's runtime, calibration images and toolchain image.
 
-    The runtime is placed in `<output_dir>/runtimes/<target>/` and the toolchain image is
-    loaded into Docker, unless `runtime_only` is set. `DEPLOY_ULTRALYTICS_ARTIFACTS` replaces the
-    store with a local directory or a URL that holds the archives at the same paths. Returns the
-    path of the runtime.
+    The runtime and the toolchain image come from the OAAX release artifact store, the calibration
+    images from the URL in the target config. The runtime is placed in
+    `<output_dir>/runtimes/<target>/`, the calibration images in `<output_dir>/calibration/<target>/`,
+    and the toolchain image is loaded into Docker. `runtime_only` stops after the runtime.
+    `DEPLOY_ULTRALYTICS_ARTIFACTS` replaces the store, and the server of the calibration URL, with a
+    local directory or a URL that holds the archives at the same paths. Returns the path of the
+    runtime, and the folder of the calibration images if the target has them.
     """
     target = load_target(target_name)
     if (platform.system(), platform.machine()) != ("Linux", RUNTIME_ARCHITECTURE):
         raise FetchError("OAAX runtimes are only available for Linux on x86_64")
     store = os.environ.get(ARTIFACTS_ENV_VAR) or target.store_url
     library = _place_runtime(store, target.runtime_store_path, Path(output_dir) / "runtimes" / target_name)
+    images = None
     if not runtime_only:
+        # The small download goes first: a wrong calibration archive stops fetch before the toolchain.
+        if target.calibration:
+            images = _place_calibration(target.calibration, Path(output_dir) / "calibration" / target_name)
         _load_toolchain(store, target.toolchain_store_path, target.toolchain_image)
-    return library
+    return library, images
 
 
 def _place_runtime(store: str, path: str, directory: Path) -> Path:
@@ -53,6 +62,30 @@ def _place_runtime(store: str, path: str, directory: Path) -> Path:
         raise FetchError(f"{path} does not hold exactly one {RUNTIME_FILE_NAME}")
     libraries[0].chmod(0o755)
     return libraries[0]
+
+
+def _place_calibration(calibration: Calibration, directory: Path) -> Path:
+    """Extract the calibration archive if it has the expected sha256; returns the folder of its images."""
+    url = urllib.parse.urlsplit(calibration.url)
+    store = os.environ.get(ARTIFACTS_ENV_VAR) or f"{url.scheme}://{url.netloc}"
+    path = url.path.lstrip("/")
+    # Images of an earlier archive must neither mix with these nor stay when this fetch fails.
+    if directory.exists():
+        shutil.rmtree(directory)
+    with _download(store, path) as archive:
+        sha256 = hashlib.sha256(archive.read()).hexdigest()
+        if sha256 != calibration.sha256:
+            raise FetchError(
+                f"{path} from {store} has sha256 {sha256}, but the target config expects {calibration.sha256}: "
+                "the archive is damaged or it changed"
+            )
+        directory.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive.name) as tar:
+            tar.extractall(directory, filter="data")
+    folders = {file.parent for file in directory.rglob("*") if is_image(file)}
+    if len(folders) != 1:
+        raise FetchError(f"{path} does not hold its images in exactly one folder")
+    return folders.pop()
 
 
 def _load_toolchain(store: str, path: str, image: str) -> None:

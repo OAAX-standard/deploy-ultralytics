@@ -21,7 +21,7 @@ same.
 | Subcommand | What it does                                                          |
 | ---------- | --------------------------------------------------------------------- |
 | `export`   | Export an Ultralytics detection model to ONNX and write its manifest  |
-| `fetch`    | Download the runtime and toolchain for a target                       |
+| `fetch`    | Download the runtime, toolchain and calibration images for a target   |
 | `convert`  | Convert the exported model with the target's toolchain                |
 | `detect`   | Run detection on an image; writes an annotated image and a JSON list  |
 
@@ -57,6 +57,24 @@ the current directory) and prints the path of `libRuntimeLibrary.so` in it. It l
 image into Docker and tags the image with the name in the target's `target.json`. The store URL
 and the paths of the two archives in the store also come from `target.json`.
 
+Some targets need calibration images for the conversion. Such a target names an archive of images
+in `target.json`, with its URL and its sha256:
+
+```json
+"calibration": { "url": "https://example.com/dataset/images.tar.gz", "sha256": "<64 hex digits>" }
+```
+
+For such a target, `fetch` also downloads this archive and checks the sha256. Then it extracts the
+archive into `calibration/<target>/`, next to `runtimes/`, and prints the path of the folder with
+the images. The images must be in one folder of the archive. If the sha256 is different, `fetch`
+stops and extracts nothing.
+
+The toolchain gets the calibration images in a bundle. Thus a target that names them must have
+`toolchain.input` set to `bundle`.
+
+`fetch` removes `calibration/<target>/` before it downloads the archive, thus the folder never holds
+images of an earlier archive. Keep your own images in another folder.
+
 A computer that only runs `detect` does not need the toolchain. There, add `--runtime-only`:
 
 ```sh
@@ -64,7 +82,8 @@ deploy-ultralytics fetch cpu --runtime-only
 ```
 
 `fetch` then places the runtime, prints its path and stops. It does not download the toolchain
-image archive, and it does not need Docker. The option works for every target.
+image archive or the calibration images, and it does not need Docker. The option works for every
+target.
 
 To use another store, set `DEPLOY_ULTRALYTICS_ARTIFACTS` to a local directory or a URL that holds
 the archives at the same paths. For `cpu`:
@@ -73,6 +92,9 @@ the archives at the same paths. For `cpu`:
 runtimes/2.0.0/CPU/x86_64/Ubuntu/library.tar.gz
 conversion-toolchain/2.0.0/CPU/oaax-cpu-toolchain.tar
 ```
+
+The variable also replaces the server of the calibration archive. The store holds that archive at
+the path of its URL. For the URL above, this path is `dataset/images.tar.gz`.
 
 The runtime archive holds `libRuntimeLibrary.so` and the libraries it loads, at any depth. The
 toolchain archive is the output of `docker save` of the toolchain image, under any tag.

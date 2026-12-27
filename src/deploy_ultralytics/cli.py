@@ -3,7 +3,7 @@ import sys
 
 _SUBCOMMANDS = {
     "export": "Export an Ultralytics detection model to ONNX and write its model manifest",
-    "fetch": "Download the runtime and toolchain for a target",
+    "fetch": "Download the runtime, toolchain and calibration images for a target",
     "convert": "Convert an exported model for a target with the target's toolchain",
     "detect": "Run detection on an image with a target's runtime",
 }
@@ -41,11 +41,13 @@ def _fetch(args: argparse.Namespace) -> int:
     from deploy_ultralytics.target import TargetError
 
     try:
-        library = fetch_target(args.target, args.output, args.runtime_only)
+        library, images = fetch_target(args.target, args.output, args.runtime_only)
     except (FetchError, TargetError) as error:
         print(f"deploy-ultralytics fetch: {error}", file=sys.stderr)
         return 1
     print(f"runtime: {library}")
+    if images:
+        print(f"calibration images: {images}")
     loaded = "" if args.runtime_only else "toolchain image loaded into Docker; "
     print(f"{loaded}set DEPLOY_ULTRALYTICS_RUNTIME={library}")
     return 0

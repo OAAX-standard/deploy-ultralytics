@@ -10,6 +10,7 @@ dist/
 
 # Produced by the walkthrough, fetch and the runtime
 runtimes/
+calibration/
 *.onnx
 *.manifest.json
 *.annotated.jpg

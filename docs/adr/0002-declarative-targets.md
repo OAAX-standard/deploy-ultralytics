@@ -43,3 +43,7 @@ is the difference between their two directories, which a reader can compare dire
   target's bundle directory whose name ends in `.template` is filled from the model manifest (input
   name, height, width) and goes into the bundle without that ending. Every other file goes in
   unchanged. The DEEPX target needs this, and every target can use it.
+- *Added 2026-12-27:* calibration images are a variant now. A target config can name an archive of
+  them by URL and sha256. `fetch` downloads the archive, checks it and extracts it next to the
+  runtimes. The archive comes from the vendor's server, not from the OAAX artifact store, thus the
+  target config gives its full URL. The DEEPX target needs this, and every target can use it.

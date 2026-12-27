@@ -25,6 +25,11 @@ The settings a toolchain reads from a bundle (e.g. Intel's choice to keep FP32 i
 gives each file of it either as it is, or as a template that is filled from the model manifest.
 _Avoid_: Toolchain settings, conversion config, target config (which is the target's own data file)
 
+**Calibration images**:
+The images a toolchain reads to quantize a model for a target that needs this. A target config
+names an archive of them, and a developer can use other images, such as from their own cameras.
+_Avoid_: Calibration data, calibration set, dataset
+
 **Runtime**:
 The OAAX shared library that loads a converted model and runs inference on a target.
 _Avoid_: Runtime library, backend
@@ -66,7 +71,8 @@ _Avoid_: Tutorial, quickstart, example commands
 **Target config**:
 The data file in a target's directory. It holds what conversion changes about the input (element
 type, layout, normalization), the toolchain image reference, whether the toolchain takes the
-exported model or a bundle, where the runtime and toolchain come from, and the IoU threshold for
-matching reference detections. The input description defaults to the exported model's own input
+exported model or a bundle, where the runtime and toolchain come from, the archive of
+calibration images for a target that needs them, and the IoU threshold for matching reference
+detections. The input description defaults to the exported model's own input
 and the threshold to 0.9.
 _Avoid_: Model config, preprocessing config
