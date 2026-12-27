@@ -70,6 +70,19 @@ def test_fetch_places_the_runtime_and_tags_the_loaded_toolchain_image(tmp_path, 
     assert loaded.returncode == 0
 
 
+def test_fetch_runtime_only_needs_no_docker_and_no_toolchain_archive(tmp_path, artifacts):
+    # A PATH with no `docker` in it; the store of this test holds the runtime archive only.
+    env = {**with_store(artifacts), "PATH": str(tmp_path / "no-commands")}
+
+    result = run(tmp_path, "fetch", TARGET_NAME, "--runtime-only", "--output", str(tmp_path / "out"), env=env)
+
+    assert result.returncode == 0, result.stderr
+    library = _assert_runtime_placed(tmp_path) / "lib" / "libRuntimeLibrary.so"
+    assert f"runtime: {library}" in result.stdout
+    assert f"DEPLOY_ULTRALYTICS_RUNTIME={library}" in result.stdout
+    assert "toolchain" not in result.stdout
+
+
 def test_fetch_names_the_missing_artifact(tmp_path, artifacts):
     result = run(tmp_path, "fetch", TARGET_NAME, "--output", str(tmp_path / "out"), env=with_store(artifacts))
 

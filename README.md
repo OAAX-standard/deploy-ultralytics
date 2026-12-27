@@ -57,6 +57,15 @@ the current directory) and prints the path of `libRuntimeLibrary.so` in it. It l
 image into Docker and tags the image with the name in the target's `target.json`. The store URL
 and the paths of the two archives in the store also come from `target.json`.
 
+A computer that only runs `detect` does not need the toolchain. There, add `--runtime-only`:
+
+```sh
+deploy-ultralytics fetch cpu --runtime-only
+```
+
+`fetch` then places the runtime, prints its path and stops. It does not download the toolchain
+image archive, and it does not need Docker. The option works for every target.
+
 To use another store, set `DEPLOY_ULTRALYTICS_ARTIFACTS` to a local directory or a URL that holds
 the archives at the same paths. For `cpu`:
 

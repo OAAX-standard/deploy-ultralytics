@@ -41,12 +41,13 @@ def _fetch(args: argparse.Namespace) -> int:
     from deploy_ultralytics.target import TargetError
 
     try:
-        library = fetch_target(args.target, args.output)
+        library = fetch_target(args.target, args.output, args.runtime_only)
     except (FetchError, TargetError) as error:
         print(f"deploy-ultralytics fetch: {error}", file=sys.stderr)
         return 1
     print(f"runtime: {library}")
-    print(f"toolchain image loaded into Docker; set DEPLOY_ULTRALYTICS_RUNTIME={library}")
+    loaded = "" if args.runtime_only else "toolchain image loaded into Docker; "
+    print(f"{loaded}set DEPLOY_ULTRALYTICS_RUNTIME={library}")
     return 0
 
 
@@ -106,6 +107,11 @@ def _add_export_arguments(subparser: argparse.ArgumentParser) -> None:
 def _add_fetch_arguments(subparser: argparse.ArgumentParser) -> None:
     subparser.add_argument("target", help="target to fetch the runtime and toolchain for, e.g. cpu")
     subparser.add_argument("--output", default=".", help="output directory (default: current)")
+    subparser.add_argument(
+        "--runtime-only",
+        action="store_true",
+        help="fetch the runtime only, for a computer that only runs detect; needs no Docker",
+    )
 
 
 def _add_convert_arguments(subparser: argparse.ArgumentParser) -> None:
