@@ -17,9 +17,13 @@ _Avoid_: Compiler, converter
 
 **Bundle**:
 A zip archive given to a toolchain in place of the bare exported model: the exported model plus
-the target's fixed toolchain settings (e.g. Intel's choice to keep FP32 inputs). Built anew for
-every conversion.
+the target's toolchain config. Built anew for every conversion.
 _Avoid_: Archive, package, model zip
+
+**Toolchain config**:
+The settings a toolchain reads from a bundle (e.g. Intel's choice to keep FP32 inputs). A target
+gives each file of it either as it is, or as a template that is filled from the model manifest.
+_Avoid_: Toolchain settings, conversion config, target config (which is the target's own data file)
 
 **Runtime**:
 The OAAX shared library that loads a converted model and runs inference on a target.

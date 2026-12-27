@@ -83,6 +83,20 @@ Some toolchains take a bundle, not the bare exported model. If `toolchain.input`
 `target.json` is `bundle`, `convert` puts the exported model and the files of the target's
 `bundle/` directory in a zip, and runs the toolchain on that zip.
 
+A toolchain config that depends on the model is a template: a file in `bundle/` whose name ends in
+`.template`. `convert` fills it from the model manifest and puts it in the zip without that ending,
+so `config.json.template` goes in as `config.json`. All other files go in unchanged. A template can
+name three values:
+
+| Value         | From the model manifest    |
+| ------------- | -------------------------- |
+| `$input_name` | the input tensor name      |
+| `$height`     | the input height in pixels |
+| `$width`      | the input width in pixels  |
+
+Write a literal `$` as `$$`. If a template names another value, `convert` stops before the
+toolchain runs.
+
 ## Detect
 
 ```sh

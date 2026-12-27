@@ -1,9 +1,11 @@
 import io
+import json
 import shutil
 import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
+from string import Template
 
 from deploy_ultralytics.target import load_target
 
@@ -34,7 +36,7 @@ def convert_model(target_name: str, model_path: str | Path, output_dir: str | Pa
         )
 
     if target.toolchain_input == "bundle":
-        input_name, input_data = f"{model_path.stem}.zip", _bundle(model_path, target.bundle_dir)
+        input_name, input_data = f"{model_path.stem}.zip", _bundle(model_path, manifest_path, target.bundle_dir)
     else:
         input_name, input_data = model_path.name, model_path.read_bytes()
     produced = _run_toolchain(target.toolchain_image, input_name, input_data)
@@ -78,14 +80,42 @@ def _run_toolchain(image: str, input_name: str, input_data: bytes) -> dict[str, 
         _docker("rm", "--force", container)
 
 
-def _bundle(model_path: Path, bundle_dir: Path) -> bytes:
-    """A zip of the exported model under its own name and the files of the target's bundle directory."""
+def _bundle(model_path: Path, manifest_path: Path, bundle_dir: Path) -> bytes:
+    """A zip of the exported model under its own name and the files of the target's bundle directory.
+
+    A `<name>.template` file goes in as `<name>`, filled from the model manifest.
+    """
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as bundle:
         bundle.write(model_path, model_path.name)
         for path in sorted(bundle_dir.iterdir()):
-            bundle.write(path, path.name)
+            if path.suffix == ".template":
+                bundle.writestr(path.stem, _fill_template(path, manifest_path))
+            else:
+                bundle.write(path, path.name)
     return buffer.getvalue()
+
+
+def _fill_template(template_path: Path, manifest_path: Path) -> str:
+    manifest = json.loads(manifest_path.read_text())
+    try:
+        input_name = manifest["input_name"]
+        height, width = manifest["input_resolution"]
+    except KeyError as error:
+        raise ConvertError(
+            f"model manifest {manifest_path} has no '{error.args[0]}': run export to write it"
+        ) from error
+    try:
+        return Template(template_path.read_text()).substitute(input_name=input_name, height=height, width=width)
+    except KeyError as error:
+        raise ConvertError(
+            f"template {template_path} names ${error.args[0]}, which is not a value of the model manifest: "
+            "a template can name $input_name, $height and $width"
+        ) from error
+    except ValueError as error:
+        raise ConvertError(
+            f"template {template_path} has a '$' that names no value: write a literal '$' as '$$'. {error}"
+        ) from error
 
 
 def _input_tar(name: str, data: bytes) -> bytes:
