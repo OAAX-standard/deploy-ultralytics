@@ -42,7 +42,7 @@ _Avoid_: Variant (that word names the closed set of options a target config choo
 
 **Converted model**:
 The toolchain's output for one model and one target (e.g. ONNX for CPU, a zip of OpenVINO IR for
-Intel, `.dxnn` for DeepX).
+Intel, `.dxnn` for DEEPX).
 _Avoid_: Compiled model, artifact
 
 **Source model**:
