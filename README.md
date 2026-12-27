@@ -7,16 +7,18 @@ Run an Ultralytics YOLO detection model on several AI accelerators through
 only the conversion step differs.
 
 > Status: on every push, CI runs the Walkthrough and the test suite of the CPU and Intel targets.
-> On every push to `main`, CI also runs them for the NVIDIA target on a GPU. The three targets are
-> verified; see [Targets](#targets).
+> On every push to `main`, CI also runs them for the NVIDIA target on a GPU, and it converts the
+> model for the DEEPX target. The CPU, Intel and NVIDIA targets are verified. For DEEPX, `detect`
+> is pending; see [Targets](#targets).
 
 ## Walkthrough
 
 The README of each target holds the Walkthrough for that target: the commands that take a model
-from Ultralytics to boxes on an image. The [Targets](#targets) table links each Walkthrough. CI
-runs each Walkthrough as written, in one job for each target. The commands differ between targets
-in the target name, the converted model and the runtime. `export` and the exported model stay the
-same.
+from Ultralytics to boxes on an image. The [Targets](#targets) table links each Walkthrough. If
+more than one computer takes part, the Walkthrough has one part for each computer. CI runs each
+Walkthrough as written, in one job for each target and computer. The commands differ between
+targets in the target name, the converted model and the runtime. A target that needs calibration
+images also takes `--calibration` in `convert`. `export` and the exported model stay the same.
 
 | Subcommand | What it does                                                          |
 | ---------- | --------------------------------------------------------------------- |
@@ -179,7 +181,7 @@ the variable is not set.
 | [CPU](src/deploy_ultralytics/targets/cpu/README.md#walkthrough) | export -> convert -> detect verified in CI |
 | [Intel](src/deploy_ultralytics/targets/intel/README.md#walkthrough) | export -> convert -> detect verified in CI |
 | [NVIDIA](src/deploy_ultralytics/targets/nvidia-ort/README.md#walkthrough) | export -> convert -> detect verified in CI on a T4 GPU |
-| DeepX  | pending |
+| [DEEPX](src/deploy_ultralytics/targets/deepx/README.md#walkthrough) | export -> convert verified in CI; detect pending |
 
 The Intel runtime reports the model input, and `detect` checks against that report. The CPU runtime
 does not report it, so `detect` reads the input from the converted model, which is an ONNX file.
