@@ -30,9 +30,9 @@ is the difference between their two directories, which a reader can compare dire
   not add a config field. Examples: `fetch` extracts the full runtime archive for every target, and
   it tags each loaded toolchain image with the name in the target config, whatever tag the vendor
   gave the image.
-- We add a variant only when a target needs it. The DeepX needs that the current variants do not
-  cover (a toolchain config that depends on the model, calibration data) wait for the DeepX target.
-  *Amended 2026-12-06:* the runtime path in the artifact store is no longer a DeepX need. The next
+- We add a variant only when a target needs it. The DEEPX needs that the current variants do not
+  cover (a toolchain config that depends on the model, calibration images) wait for the DEEPX target.
+  *Amended 2026-12-06:* the runtime path in the artifact store is no longer a DEEPX need. The next
   consequence covers it.
 - *Added 2026-12-06:* each target config gives the paths of its runtime archive and its toolchain
   in the artifact store. `fetch` does not calculate these paths from the vendor and the version.
