@@ -47,3 +47,6 @@ is the difference between their two directories, which a reader can compare dire
   them by URL and sha256. `fetch` downloads the archive, checks it and extracts it next to the
   runtimes. The archive comes from the vendor's server, not from the OAAX artifact store, thus the
   target config gives its full URL. The DEEPX target needs this, and every target can use it.
+  `convert` takes the images from the folder that `--calibration` names and puts the first
+  `image_count` of them, by name, in the bundle. A template can take their number as
+  `$image_count`.

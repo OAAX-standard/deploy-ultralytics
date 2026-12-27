@@ -7,36 +7,46 @@ import zipfile
 from pathlib import Path
 from string import Template
 
-from deploy_ultralytics.target import load_target
+from deploy_ultralytics.target import TargetConfig, is_image, load_target
 
 CONTAINER_INPUT_DIR = "/app/input"
 CONTAINER_OUTPUT_DIR = "/app/output"
+BUNDLE_CALIBRATION_DIR = "calibration_images"
 
 
 class ConvertError(Exception):
     pass
 
 
-def convert_model(target_name: str, model_path: str | Path, output_dir: str | Path) -> tuple[Path, Path]:
+def convert_model(
+    target_name: str, model_path: str | Path, output_dir: str | Path, calibration_dir: str | Path | None
+) -> tuple[Path, Path]:
     """Run a target's toolchain on an exported model, or on a bundle of it if the target config asks for one.
 
     Writes `<model stem>.<target>.<extension>` and the model manifest as
     `<model stem>.<target>.manifest.json` into `output_dir` and returns their paths. The model
     and the toolchain's output are moved through `docker cp` rather than bind mounts, so the
     paths need not be visible to the Docker daemon.
+
+    A target that names calibration images requires `calibration_dir`, and its bundle takes the
+    first of the folder's images by name. Other targets refuse it.
     """
     target = load_target(target_name)
     model_path = Path(model_path)
     manifest_path = model_path.with_suffix(".manifest.json")
     if not manifest_path.is_file():
         raise ConvertError(f"no model manifest {manifest_path} next to the model: run export to write it")
+    calibration_images = _calibration_images(target_name, target, calibration_dir)
     if _docker("image", "inspect", target.toolchain_image).returncode != 0:
         raise ConvertError(
             f"toolchain image {target.toolchain_image} is not in Docker: run `deploy-ultralytics fetch {target_name}`"
         )
 
     if target.toolchain_input == "bundle":
-        input_name, input_data = f"{model_path.stem}.zip", _bundle(model_path, manifest_path, target.bundle_dir)
+        input_name, input_data = (
+            f"{model_path.stem}.zip",
+            _bundle(model_path, manifest_path, target.bundle_dir, calibration_images),
+        )
     else:
         input_name, input_data = model_path.name, model_path.read_bytes()
     produced = _run_toolchain(target.toolchain_image, input_name, input_data)
@@ -53,6 +63,29 @@ def convert_model(target_name: str, model_path: str | Path, output_dir: str | Pa
     converted_path.write_bytes(produced[candidates[0]])
     shutil.copyfile(manifest_path, output_dir / f"{stem}.manifest.json")
     return converted_path, output_dir / f"{stem}.manifest.json"
+
+
+def _calibration_images(target_name: str, target: TargetConfig, folder: str | Path | None) -> list[Path]:
+    """The images of `folder` that the conversion uses; empty for a target that uses none."""
+    if target.calibration is None:
+        if folder is not None:
+            raise ConvertError(f"target {target_name} does not use calibration images: remove --calibration")
+        return []
+    count = target.calibration.image_count
+    if folder is None:
+        raise ConvertError(
+            f"target {target_name} needs {count} calibration images: pass --calibration <folder>, "
+            f"with the folder that `deploy-ultralytics fetch {target_name}` prints or with your own images"
+        )
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise ConvertError(f"{folder} is not a folder: pass the folder of calibration images to --calibration")
+    images = sorted(path for path in folder.iterdir() if is_image(path))
+    if len(images) < count:
+        raise ConvertError(
+            f"{folder} holds {len(images)} images, but target {target_name} needs {count}: add images to it"
+        )
+    return images[:count]
 
 
 def _run_toolchain(image: str, input_name: str, input_data: bytes) -> dict[str, bytes]:
@@ -80,8 +113,9 @@ def _run_toolchain(image: str, input_name: str, input_data: bytes) -> dict[str, 
         _docker("rm", "--force", container)
 
 
-def _bundle(model_path: Path, manifest_path: Path, bundle_dir: Path) -> bytes:
-    """A zip of the exported model under its own name and the files of the target's bundle directory.
+def _bundle(model_path: Path, manifest_path: Path, bundle_dir: Path, calibration_images: list[Path]) -> bytes:
+    """A zip of the exported model under its own name, the files of the target's bundle directory and
+    the calibration images in `calibration_images/`.
 
     A `<name>.template` file goes in as `<name>`, filled from the model manifest.
     """
@@ -90,13 +124,15 @@ def _bundle(model_path: Path, manifest_path: Path, bundle_dir: Path) -> bytes:
         bundle.write(model_path, model_path.name)
         for path in sorted(bundle_dir.iterdir()):
             if path.suffix == ".template":
-                bundle.writestr(path.stem, _fill_template(path, manifest_path))
+                bundle.writestr(path.stem, _fill_template(path, manifest_path, len(calibration_images)))
             else:
                 bundle.write(path, path.name)
+        for image in calibration_images:
+            bundle.write(image, f"{BUNDLE_CALIBRATION_DIR}/{image.name}")
     return buffer.getvalue()
 
 
-def _fill_template(template_path: Path, manifest_path: Path) -> str:
+def _fill_template(template_path: Path, manifest_path: Path, image_count: int) -> str:
     manifest = json.loads(manifest_path.read_text())
     try:
         input_name = manifest["input_name"]
@@ -105,12 +141,16 @@ def _fill_template(template_path: Path, manifest_path: Path) -> str:
         raise ConvertError(
             f"model manifest {manifest_path} has no '{error.args[0]}': run export to write it"
         ) from error
+    values = {"input_name": input_name, "height": height, "width": width}
+    # A target without calibration images puts none in the bundle.
+    if image_count:
+        values["image_count"] = image_count
     try:
-        return Template(template_path.read_text()).substitute(input_name=input_name, height=height, width=width)
+        return Template(template_path.read_text()).substitute(values)
     except KeyError as error:
         raise ConvertError(
-            f"template {template_path} names ${error.args[0]}, which is not a value of the model manifest: "
-            "a template can name $input_name, $height and $width"
+            f"template {template_path} names ${error.args[0]}, which this target has no value for: "
+            f"its templates can name {', '.join(f'${name}' for name in values)}"
         ) from error
     except ValueError as error:
         raise ConvertError(

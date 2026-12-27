@@ -61,10 +61,11 @@ Some targets need calibration images for the conversion. Such a target names an 
 in `target.json`, with its URL and its sha256:
 
 ```json
-"calibration": { "url": "https://example.com/dataset/images.tar.gz", "sha256": "<64 hex digits>" }
+"calibration": { "url": "https://example.com/dataset/images.tar.gz", "sha256": "<64 hex digits>", "image_count": 100 }
 ```
 
-For such a target, `fetch` also downloads this archive and checks the sha256. Then it extracts the
+`image_count` is the number of images that the conversion uses. For such a target, `fetch` also
+downloads this archive and checks the sha256. Then it extracts the
 archive into `calibration/<target>/`, next to `runtimes/`, and prints the path of the folder with
 the images. The images must be in one folder of the archive. If the sha256 is different, `fetch`
 stops and extracts nothing.
@@ -117,16 +118,30 @@ Some toolchains take a bundle, not the bare exported model. If `toolchain.input`
 A toolchain config that depends on the model is a template: a file in `bundle/` whose name ends in
 `.template`. `convert` fills it from the model manifest and puts it in the zip without that ending,
 so `config.json.template` goes in as `config.json`. All other files go in unchanged. A template can
-name three values:
+name these values:
 
-| Value         | From the model manifest    |
-| ------------- | -------------------------- |
-| `$input_name` | the input tensor name      |
-| `$height`     | the input height in pixels |
-| `$width`      | the input width in pixels  |
+| Value          | Content                                                         |
+| -------------- | --------------------------------------------------------------- |
+| `$input_name`  | the input tensor name, from the model manifest                  |
+| `$height`      | the input height in pixels, from the model manifest             |
+| `$width`       | the input width in pixels, from the model manifest              |
+| `$image_count` | the number of calibration images, for a target that names them  |
 
 Write a literal `$` as `$$`. If a template names another value, `convert` stops before the
 toolchain runs.
+
+A target that names calibration images in `target.json` also needs `--calibration <folder>`, such
+as the folder that `fetch` prints or a folder of your own images:
+
+```sh
+deploy-ultralytics convert yolov8n.onnx --target <target> --calibration calibration/<target>/<folder>
+```
+
+`convert` takes the first `image_count` images of the folder, by name, and puts them in the zip
+under `calibration_images/`. It uses `.jpg`, `.jpeg` and `.png` files and ignores all other files.
+It does not look in subfolders. The names are compared character by character, thus `10.jpg` comes
+before `2.jpg`. `convert` stops before the toolchain runs if the option is missing, if the folder
+does not exist or if it holds fewer images. A target without calibration images refuses the option.
 
 ## Detect
 
