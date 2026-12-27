@@ -48,7 +48,7 @@ CALIBRATION_ARCHIVE = {
     "calibration_dataset/LICENSE.txt": b"not an image",
 }
 CALIBRATION_PATH = "dataset/calibration_dataset.tar.gz"
-VALID_CALIBRATION = {"url": "https://example.invalid/images.tar.gz", "sha256": "unused"}
+VALID_CALIBRATION = {"url": "https://example.invalid/images.tar.gz", "sha256": "unused", "image_count": 2}
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ def calibration_target(artifacts, stand_in_bundle_dir):
         update_stand_in_config(
             stand_in_bundle_dir,
             source={"store_url": str(artifacts), "runtime": TARGET.runtime_store_path, "toolchain": "toolchain.tar"},
-            calibration={"url": url, "sha256": sha256},
+            calibration={"url": url, "sha256": sha256, "image_count": 2},
         )
 
     return artifacts, configure
@@ -198,8 +198,11 @@ def test_fetch_that_refuses_an_archive_leaves_no_images_of_an_earlier_fetch(
     [
         ({"url": "https://example.invalid/images.tar.gz"}, "calibration has no 'sha256'"),
         ({**VALID_CALIBRATION, "images": 2}, "calibration has the unknown key 'images'"),
+        ({**VALID_CALIBRATION, "image_count": 0}, "calibration image_count is 0"),
+        ({**VALID_CALIBRATION, "image_count": -1}, "calibration image_count is -1"),
+        ({**VALID_CALIBRATION, "image_count": "2"}, "calibration image_count is '2'"),
     ],
-    ids=["missing", "extra"],
+    ids=["missing", "extra", "zero", "negative", "text"],
 )
 def test_fetch_refuses_a_target_config_with_a_wrong_calibration(
     tmp_path, capsys, stand_in_bundle_dir, calibration, message

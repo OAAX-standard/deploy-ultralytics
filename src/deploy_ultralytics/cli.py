@@ -58,7 +58,7 @@ def _convert(args: argparse.Namespace) -> int:
     from deploy_ultralytics.target import TargetError
 
     try:
-        model_path, manifest_path = convert_model(args.target, args.model, args.output)
+        model_path, manifest_path = convert_model(args.target, args.model, args.output, args.calibration)
     except (ConvertError, TargetError) as error:
         print(f"deploy-ultralytics convert: {error}", file=sys.stderr)
         return 1
@@ -119,6 +119,10 @@ def _add_fetch_arguments(subparser: argparse.ArgumentParser) -> None:
 def _add_convert_arguments(subparser: argparse.ArgumentParser) -> None:
     subparser.add_argument("model", help="exported model to convert, e.g. yolov8n.onnx")
     subparser.add_argument("--target", required=True, help="target to convert for, e.g. cpu")
+    subparser.add_argument(
+        "--calibration",
+        help="folder of calibration images, for a target that needs them, such as the one fetch prints",
+    )
     subparser.add_argument("--output", default=".", help="output directory (default: current)")
 
 

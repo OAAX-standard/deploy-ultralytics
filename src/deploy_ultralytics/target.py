@@ -24,10 +24,11 @@ class TargetError(Exception):
 
 @dataclass(frozen=True)
 class Calibration:
-    """The archive of calibration images that `fetch` downloads."""
+    """The archive of calibration images that `fetch` downloads, and how many of the images a conversion uses."""
 
     url: str
     sha256: str
+    image_count: int
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ def is_image(path: Path) -> bool:
 
 
 def _calibration(path: Path, raw: dict, toolchain_input: ToolchainInput) -> Calibration:
-    """The calibration of the target config at `path`, if its keys and its toolchain input are usable."""
+    """The calibration of the target config at `path`, if its keys, its values and its toolchain input are usable."""
     keys = [field.name for field in fields(Calibration)]
     for key in keys:
         if key not in raw:
@@ -93,6 +94,9 @@ def _calibration(path: Path, raw: dict, toolchain_input: ToolchainInput) -> Cali
     for key in raw:
         if key not in keys:
             raise TargetError(f"{path}: calibration has the unknown key '{key}'; expected {', '.join(keys)}")
+    count = raw["image_count"]
+    if type(count) is not int or count < 1:
+        raise TargetError(f"{path}: calibration image_count is {count!r}; expected a whole number of 1 or more")
     # The images reach the toolchain in the bundle only.
     if toolchain_input != "bundle":
         raise TargetError(f"{path}: calibration images need toolchain input 'bundle', not '{toolchain_input}'")
