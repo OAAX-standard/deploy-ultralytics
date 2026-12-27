@@ -12,6 +12,7 @@ dist/
 runtimes/
 calibration/
 *.onnx
+*.dxnn
 *.manifest.json
 *.annotated.jpg
 *.detections.json

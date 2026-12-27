@@ -1,0 +1,21 @@
+{
+  "element_type": "uint8",
+  "layout": "NHWC",
+  "normalization": { "mean": [0, 0, 0], "std": [1, 1, 1] },
+  "iou_threshold": 0.8,
+  "source": {
+    "store_url": "https://oaax.nbg1.your-objectstorage.com",
+    "runtime": "runtimes/2.1.1/DEEPX/x86_64/Ubuntu/24.04/library-dxrt-v3.5.0.tar.gz",
+    "toolchain": "conversion-toolchain/2.1.1/DEEPX/oaax-deepx-toolchain.tar"
+  },
+  "toolchain": {
+    "image": "oaax-deepx-toolchain:2.1.1",
+    "input": "bundle",
+    "converted_model_extension": "dxnn"
+  },
+  "calibration": {
+    "url": "https://sdk.deepx.ai/dataset/calibration_dataset.tar.gz",
+    "sha256": "f30ad339e2a32d903063b594f1cac66e68b12b4a1729f2637d9d236127b6cbfa",
+    "image_count": 100
+  }
+}
