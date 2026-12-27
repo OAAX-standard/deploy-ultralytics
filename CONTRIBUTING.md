@@ -42,6 +42,9 @@ export DEPLOY_ULTRALYTICS_RUNTIME=$PWD/runtimes/cpu/libRuntimeLibrary.so
 The tests use the cpu target. To test another target, fetch it and set
 `DEPLOY_ULTRALYTICS_TARGET` to its name, as the CI job for that target does.
 
+For a target that names calibration images, also set `DEPLOY_ULTRALYTICS_CALIBRATION` to the folder
+of images that `fetch` prints. Without it, the tests that convert with the real toolchain skip.
+
 CI fails when any test is skipped.
 
 CI also runs the lint hooks: file hygiene, and ruff for lint and format. Run them before you push:

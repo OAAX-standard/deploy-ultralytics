@@ -9,6 +9,9 @@ from helpers import CONVERTED_MODEL, STAND_IN_TARGET, TARGET, TARGET_NAME, run
 from deploy_ultralytics import target
 from deploy_ultralytics.detect import RUNTIME_ENV_VAR
 
+# The folder of calibration images for a target that names them, as `fetch` prints it.
+CALIBRATION_ENV_VAR = "DEPLOY_ULTRALYTICS_CALIBRATION"
+
 # A toolchain stand-in: it "converts" its input by copying it to the output directory, so the
 # converted model of a bundle target is the bundle the toolchain received.
 STAND_IN_IMAGE = "deploy-ultralytics-test-toolchain:latest"
@@ -56,10 +59,23 @@ def toolchain_image():
 
 
 @pytest.fixture(scope="session")
-def converted_model(exported_model, toolchain_image, tmp_path_factory):
+def calibration_args():
+    """The `convert` arguments for the calibration images, for a target that names them."""
+    if TARGET.calibration is None:
+        return []
+    folder = os.environ.get(CALIBRATION_ENV_VAR)
+    if not folder:
+        pytest.skip(f"{CALIBRATION_ENV_VAR} is not set: no calibration images to convert with")
+    assert Path(folder).is_dir(), f"{CALIBRATION_ENV_VAR}={folder} is not a folder"
+    return ["--calibration", str(Path(folder).resolve())]
+
+
+@pytest.fixture(scope="session")
+def converted_model(exported_model, toolchain_image, calibration_args, tmp_path_factory):
     """The exported model converted for the target, the only model its runtime loads."""
     out = tmp_path_factory.mktemp("converted")
-    result = run(out, "convert", "--target", TARGET_NAME, "--output", str(out), str(exported_model))
+    args = ["--target", TARGET_NAME, "--output", str(out), *calibration_args]
+    result = run(out, "convert", *args, str(exported_model))
     assert result.returncode == 0, result.stderr
     return out / CONVERTED_MODEL
 
