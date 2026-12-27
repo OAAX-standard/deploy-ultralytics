@@ -22,6 +22,22 @@ RUNTIME_ARCHIVE = {
     "lib/libdependency.so": b"a library the runtime needs",
 }
 
+# The name a temporary target config gives the toolchain image, and the tags a vendor gave it.
+CONFIGURED_IMAGE = "oaax-fetch-test-toolchain:0.0.0"
+VERSION_TAG = "oaax-fetch-test-vendor:2.1.1"
+LATEST_TAG = "oaax-fetch-test-vendor:latest"
+OTHER_TAG = "oaax-fetch-test-other:latest"
+# `docker` that loads an image and then cannot inspect it.
+DOCKER_WITHOUT_INSPECT = """\
+#!/bin/sh
+if [ "$1" = load ]; then
+    echo "Loaded image: vendor:latest"
+else
+    echo "the daemon went away" >&2
+    exit 1
+fi
+"""
+
 
 @pytest.fixture
 def artifacts(tmp_path):
@@ -78,6 +94,54 @@ def calibration_target(artifacts, stand_in_bundle_dir):
 
 def fetch_stand_in(tmp_path, *args):
     return main(["fetch", STAND_IN_TARGET, "--output", str(tmp_path / "out"), *args])
+
+
+@pytest.fixture
+def stand_in_images(monkeypatch, artifacts, stand_in_bundle_dir):
+    """Small images in place of a toolchain, and a temporary target that names its image `CONFIGURED_IMAGE`,
+    so that fetch leaves the developer's toolchain image alone.
+
+    Returns a function that puts a toolchain archive of the given images in the store, each image
+    given as the list of its tags, removes them from Docker and returns their image IDs.
+    """
+    update_stand_in_config(
+        stand_in_bundle_dir,
+        source={
+            "store_url": "https://example.invalid",
+            "runtime": TARGET.runtime_store_path,
+            "toolchain": TARGET.toolchain_store_path,
+        },
+        toolchain={"image": CONFIGURED_IMAGE, "input": "bundle", "converted_model_extension": "zip"},
+    )
+    monkeypatch.setenv(ARTIFACTS_ENV_VAR, str(artifacts))
+    created = []
+
+    def save(*images):
+        ids, references = [], []
+        for number, tags in enumerate(images):
+            content = io.BytesIO()
+            with tarfile.open(fileobj=content, mode="w") as tar:
+                info = tarfile.TarInfo(f"image-{number}")
+                tar.addfile(info, io.BytesIO())
+            imported = subprocess.run(
+                ["docker", "import", "-"], input=content.getvalue(), capture_output=True, check=True
+            )
+            image_id = imported.stdout.decode().strip()
+            ids.append(image_id)
+            created.append(image_id)
+            for tag in tags:
+                subprocess.run(["docker", "tag", image_id, tag], check=True)
+                created.append(tag)
+            references += tags or [image_id]
+        archive = artifacts / TARGET.toolchain_store_path
+        archive.parent.mkdir(parents=True)
+        subprocess.run(["docker", "save", "--output", str(archive), *references], check=True)
+        subprocess.run(["docker", "rmi", "--force", *ids], capture_output=True, check=True)
+        return ids
+
+    yield save
+    for reference in [CONFIGURED_IMAGE, *reversed(created)]:
+        subprocess.run(["docker", "rmi", reference], capture_output=True)
 
 
 def test_fetch_places_the_runtime_and_tags_the_loaded_toolchain_image(tmp_path, artifacts, toolchain_image):
@@ -239,6 +303,46 @@ def test_fetch_runtime_only_downloads_no_calibration_images(tmp_path, capsys, mo
     assert returncode == 0, output.err
     assert "calibration" not in output.out
     assert not (tmp_path / "out" / "calibration").exists()
+
+
+@pytest.mark.parametrize("tags", [[], [VERSION_TAG], [VERSION_TAG, LATEST_TAG]], ids=["untagged", "one", "two"])
+def test_fetch_names_the_one_image_of_an_archive_whatever_its_tags(tmp_path, stand_in_images, capsys, tags):
+    [image_id] = stand_in_images(tags)
+
+    returncode = fetch_stand_in(tmp_path)
+
+    assert returncode == 0, capsys.readouterr().err
+    named = subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", CONFIGURED_IMAGE], capture_output=True, text=True
+    )
+    assert named.stdout.strip() == image_id
+
+
+def test_fetch_refuses_an_archive_with_two_images(tmp_path, stand_in_images, capsys):
+    stand_in_images([VERSION_TAG, LATEST_TAG], [OTHER_TAG])
+
+    returncode = fetch_stand_in(tmp_path)
+
+    assert returncode != 0
+    assert "holds 2 images" in capsys.readouterr().err
+    assert subprocess.run(["docker", "image", "inspect", CONFIGURED_IMAGE], capture_output=True).returncode != 0
+
+
+def test_fetch_reports_a_docker_failure_after_the_load(tmp_path, artifacts):
+    archive = artifacts / TARGET.toolchain_store_path
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(b"a toolchain archive")
+    commands = tmp_path / "commands"
+    commands.mkdir()
+    (commands / "docker").write_text(DOCKER_WITHOUT_INSPECT)
+    (commands / "docker").chmod(0o755)
+    env = {**with_store(artifacts), "PATH": str(commands)}
+
+    result = run(tmp_path, "fetch", TARGET_NAME, "--output", str(tmp_path / "out"), env=env)
+
+    assert result.returncode == 1
+    assert result.stderr.startswith("deploy-ultralytics fetch: ")
+    assert "cannot inspect the image vendor:latest" in result.stderr and "the daemon went away" in result.stderr
 
 
 def test_fetch_names_the_missing_artifact(tmp_path, artifacts):

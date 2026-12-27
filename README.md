@@ -98,7 +98,7 @@ The variable also replaces the server of the calibration archive. The store hold
 the path of its URL. For the URL above, this path is `dataset/images.tar.gz`.
 
 The runtime archive holds `libRuntimeLibrary.so` and the libraries it loads, at any depth. The
-toolchain archive is the output of `docker save` of the toolchain image, under any tag.
+toolchain archive is the output of `docker save` of one toolchain image, under any number of tags.
 
 ## Convert
 
