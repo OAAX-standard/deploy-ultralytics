@@ -64,8 +64,9 @@ _Avoid_: Ground truth, golden output, baseline
 
 **Walkthrough**:
 The section of a target's README that lists the commands which take a model from Ultralytics to
-boxes on an image, in order. CI runs it as written, so it is the proof that the documented
-commands work.
+boxes on an image, in order. If more than one computer takes part (e.g. a PC converts and a device
+detects), it has one part for each computer. CI runs it as written, each part on its own, so it is
+the proof that the documented commands work.
 _Avoid_: Tutorial, quickstart, example commands
 
 **Target config**:
