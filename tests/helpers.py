@@ -15,6 +15,9 @@ TARGET_NAME = os.environ.get(TARGET_ENV_VAR, "cpu")
 TARGET = load_target(TARGET_NAME)
 CONVERTED_MODEL = f"yolov8n.{TARGET_NAME}.{TARGET.converted_model_extension}"
 
+# The temporary target of the `stand_in_bundle_dir` fixture.
+STAND_IN_TARGET = "stand-in"
+
 
 def run(cwd, *args, env=None):
     return subprocess.run(
