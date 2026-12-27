@@ -31,6 +31,12 @@ def run(cwd, *args, env=None):
     )
 
 
+def update_stand_in_config(bundle_dir, **fields):
+    """Replace top-level fields of the temporary target's config."""
+    path = bundle_dir.parent / "target.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), **fields}))
+
+
 def iou(a, b):
     width = min(a[2], b[2]) - max(a[0], b[0])
     height = min(a[3], b[3]) - max(a[1], b[1])

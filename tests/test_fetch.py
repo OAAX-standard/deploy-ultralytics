@@ -1,4 +1,6 @@
+import hashlib
 import io
+import json
 import os
 import platform
 import subprocess
@@ -10,8 +12,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
-from helpers import TARGET, TARGET_NAME, run
+from helpers import STAND_IN_TARGET, TARGET, TARGET_NAME, run, update_stand_in_config
 
+from deploy_ultralytics.cli import main
 from deploy_ultralytics.fetch import ARTIFACTS_ENV_VAR
 
 RUNTIME_ARCHIVE = {
@@ -31,16 +34,50 @@ def artifacts(tmp_path):
     store = tmp_path / "store"
     archive = store / TARGET.runtime_store_path
     archive.parent.mkdir(parents=True)
-    with tarfile.open(archive, "w:gz") as tar:
-        for name, content in RUNTIME_ARCHIVE.items():
-            info = tarfile.TarInfo(f"./{name}")
-            info.size = len(content)
-            tar.addfile(info, io.BytesIO(content))
+    _write_tar(archive, {f"./{name}": content for name, content in RUNTIME_ARCHIVE.items()})
     return store
 
 
 def with_store(store):
     return {**os.environ, ARTIFACTS_ENV_VAR: str(store)}
+
+
+CALIBRATION_ARCHIVE = {
+    "calibration_dataset/0.jpeg": b"the first image",
+    "calibration_dataset/1.jpeg": b"the second image",
+    "calibration_dataset/LICENSE.txt": b"not an image",
+}
+CALIBRATION_PATH = "dataset/calibration_dataset.tar.gz"
+VALID_CALIBRATION = {"url": "https://example.invalid/images.tar.gz", "sha256": "unused"}
+
+
+@pytest.fixture
+def calibration_target(artifacts, stand_in_bundle_dir):
+    """A temporary target that names calibration images, with its archives in the local store.
+
+    Its config takes everything from the store directory; returns that directory and the config writer.
+    """
+    archive = artifacts / CALIBRATION_PATH
+    archive.parent.mkdir()
+    _write_tar(archive, CALIBRATION_ARCHIVE)
+    image = json.loads((stand_in_bundle_dir.parent / "target.json").read_text())["toolchain"]["image"]
+    with (artifacts / "toolchain.tar").open("wb") as out:
+        subprocess.run(["docker", "save", image], stdout=out, check=True)
+
+    archive_sha256 = hashlib.sha256(archive.read_bytes()).hexdigest()
+
+    def configure(url, sha256=archive_sha256):
+        update_stand_in_config(
+            stand_in_bundle_dir,
+            source={"store_url": str(artifacts), "runtime": TARGET.runtime_store_path, "toolchain": "toolchain.tar"},
+            calibration={"url": url, "sha256": sha256},
+        )
+
+    return artifacts, configure
+
+
+def fetch_stand_in(tmp_path, *args):
+    return main(["fetch", STAND_IN_TARGET, "--output", str(tmp_path / "out"), *args])
 
 
 def test_fetch_places_the_runtime_and_tags_the_loaded_toolchain_image(tmp_path, artifacts, toolchain_image):
@@ -81,6 +118,124 @@ def test_fetch_runtime_only_needs_no_docker_and_no_toolchain_archive(tmp_path, a
     assert f"runtime: {library}" in result.stdout
     assert f"DEPLOY_ULTRALYTICS_RUNTIME={library}" in result.stdout
     assert "toolchain" not in result.stdout
+
+
+def test_fetch_places_the_calibration_images_and_prints_their_path(tmp_path, capsys, monkeypatch, calibration_target):
+    store, configure = calibration_target
+    monkeypatch.delenv(ARTIFACTS_ENV_VAR, raising=False)
+
+    with _store_that_cuts_the_first_response_short(store) as url:
+        configure(f"{url}/{CALIBRATION_PATH}")
+        returncode = fetch_stand_in(tmp_path)
+
+    output = capsys.readouterr()
+    assert returncode == 0, output.err
+    images = tmp_path / "out" / "calibration" / STAND_IN_TARGET / "calibration_dataset"
+    assert f"calibration images: {images}\n" in output.out
+    assert (images / "0.jpeg").read_bytes() == b"the first image"
+
+
+def test_fetch_takes_the_calibration_archive_from_another_store_at_the_path_of_its_url(
+    tmp_path, capsys, monkeypatch, calibration_target
+):
+    store, configure = calibration_target
+    configure(f"https://example.invalid/{CALIBRATION_PATH}")
+    monkeypatch.setenv(ARTIFACTS_ENV_VAR, str(store))
+
+    returncode = fetch_stand_in(tmp_path)
+
+    assert returncode == 0, capsys.readouterr().err
+    assert (tmp_path / "out" / "calibration" / STAND_IN_TARGET / "calibration_dataset" / "1.jpeg").is_file()
+
+
+def test_fetch_refuses_a_calibration_archive_with_another_sha256(tmp_path, capsys, monkeypatch, calibration_target):
+    store, configure = calibration_target
+    configure(f"https://example.invalid/{CALIBRATION_PATH}", sha256="0" * 64)
+    monkeypatch.setenv(ARTIFACTS_ENV_VAR, str(store))
+
+    returncode = fetch_stand_in(tmp_path)
+
+    stderr = capsys.readouterr().err
+    assert returncode != 0
+    assert CALIBRATION_PATH in stderr and "sha256" in stderr and "0" * 64 in stderr
+    assert not (tmp_path / "out" / "calibration").exists()
+
+
+def test_fetch_replaces_the_calibration_images_of_an_earlier_fetch(tmp_path, capsys, monkeypatch, calibration_target):
+    store, configure = calibration_target
+    monkeypatch.setenv(ARTIFACTS_ENV_VAR, str(store))
+    configure(f"https://example.invalid/{CALIBRATION_PATH}")
+    assert fetch_stand_in(tmp_path) == 0, capsys.readouterr().err
+    # The vendor publishes a new archive, and the target config names its sha256.
+    archive = store / CALIBRATION_PATH
+    _write_tar(archive, {"new_dataset/2.jpeg": b"a new image"})
+    configure(f"https://example.invalid/{CALIBRATION_PATH}", sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
+
+    returncode = fetch_stand_in(tmp_path)
+
+    assert returncode == 0, capsys.readouterr().err
+    folder = tmp_path / "out" / "calibration" / STAND_IN_TARGET
+    assert [path.relative_to(folder).as_posix() for path in sorted(folder.rglob("*.jpeg"))] == ["new_dataset/2.jpeg"]
+
+
+def test_fetch_that_refuses_an_archive_leaves_no_images_of_an_earlier_fetch(
+    tmp_path, capsys, monkeypatch, calibration_target
+):
+    store, configure = calibration_target
+    monkeypatch.setenv(ARTIFACTS_ENV_VAR, str(store))
+    configure(f"https://example.invalid/{CALIBRATION_PATH}")
+    assert fetch_stand_in(tmp_path) == 0, capsys.readouterr().err
+    configure(f"https://example.invalid/{CALIBRATION_PATH}", sha256="0" * 64)
+
+    returncode = fetch_stand_in(tmp_path)
+
+    assert returncode != 0
+    assert not (tmp_path / "out" / "calibration" / STAND_IN_TARGET).exists()
+
+
+@pytest.mark.parametrize(
+    "calibration, message",
+    [
+        ({"url": "https://example.invalid/images.tar.gz"}, "calibration has no 'sha256'"),
+        ({**VALID_CALIBRATION, "images": 2}, "calibration has the unknown key 'images'"),
+    ],
+    ids=["missing", "extra"],
+)
+def test_fetch_refuses_a_target_config_with_a_wrong_calibration(
+    tmp_path, capsys, stand_in_bundle_dir, calibration, message
+):
+    update_stand_in_config(stand_in_bundle_dir, calibration=calibration)
+
+    returncode = fetch_stand_in(tmp_path)
+
+    stderr = capsys.readouterr().err
+    assert returncode != 0
+    assert "target.json" in stderr and message in stderr
+
+
+def test_fetch_refuses_calibration_images_for_a_toolchain_that_takes_no_bundle(tmp_path, capsys, stand_in_bundle_dir):
+    toolchain = {"image": "unused", "input": "model", "converted_model_extension": "onnx"}
+    update_stand_in_config(stand_in_bundle_dir, toolchain=toolchain, calibration=VALID_CALIBRATION)
+
+    returncode = fetch_stand_in(tmp_path)
+
+    stderr = capsys.readouterr().err
+    assert returncode != 0
+    assert "calibration images need toolchain input 'bundle'" in stderr
+
+
+def test_fetch_runtime_only_downloads_no_calibration_images(tmp_path, capsys, monkeypatch, calibration_target):
+    store, configure = calibration_target
+    configure(f"https://example.invalid/{CALIBRATION_PATH}")
+    (store / CALIBRATION_PATH).unlink()
+    monkeypatch.setenv(ARTIFACTS_ENV_VAR, str(store))
+
+    returncode = fetch_stand_in(tmp_path, "--runtime-only")
+
+    output = capsys.readouterr()
+    assert returncode == 0, output.err
+    assert "calibration" not in output.out
+    assert not (tmp_path / "out" / "calibration").exists()
 
 
 def test_fetch_names_the_missing_artifact(tmp_path, artifacts):
@@ -156,6 +311,14 @@ def _store_that_cuts_the_first_response_short(store, honours_range=True):
         finally:
             server.shutdown()
             thread.join()
+
+
+def _write_tar(path, files):
+    with tarfile.open(path, "w:gz") as tar:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
 
 
 def _assert_runtime_placed(tmp_path):
