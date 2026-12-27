@@ -39,3 +39,7 @@ is the difference between their two directories, which a reader can compare dire
   The NVIDIA target showed the cause: its runtime directory (`NVIDIA_ORT`) is not its toolchain
   directory (`NVIDIA`), and one vendor publishes more than one runtime build. Thus the paths
   differ by need, and they are data in the target config.
+- *Added 2026-12-27:* a toolchain config that depends on the model is a variant now. A file in a
+  target's bundle directory whose name ends in `.template` is filled from the model manifest (input
+  name, height, width) and goes into the bundle without that ending. Every other file goes in
+  unchanged. The DEEPX target needs this, and every target can use it.
