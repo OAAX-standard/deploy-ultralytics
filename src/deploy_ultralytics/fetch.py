@@ -96,11 +96,22 @@ def _load_toolchain(store: str, path: str, image: str) -> None:
         raise FetchError(f"docker load of {path} failed: {loaded.stderr.strip()}")
     # `docker load` prints "Loaded image: <name>", or "Loaded image ID: <id>" for an untagged image.
     names = [line.split(": ", 1)[1] for line in loaded.stdout.splitlines() if line.startswith("Loaded image")]
-    if len(names) != 1:
-        raise FetchError(f"{path} holds {len(names)} images; expected the one toolchain image")
+    # An image saved under several tags is printed once for each tag: count image IDs, not names.
+    image_ids = {_image_id(name) for name in names}
+    if len(image_ids) != 1:
+        raise FetchError(f"{path} holds {len(image_ids)} images; expected the one toolchain image")
     tagged = subprocess.run(["docker", "tag", names[0], image], capture_output=True, text=True)
     if tagged.returncode != 0:
         raise FetchError(f"cannot tag the image from {path} as {image}: {tagged.stderr.strip()}")
+
+
+def _image_id(name: str) -> str:
+    inspected = subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", name], capture_output=True, text=True
+    )
+    if inspected.returncode != 0:
+        raise FetchError(f"cannot inspect the image {name}: {inspected.stderr.strip()}")
+    return inspected.stdout.strip()
 
 
 def _download(store: str, path: str) -> IO[bytes]:
