@@ -24,3 +24,9 @@ repos:
       - id: ruff-check    # lint, with auto-fix
         args: [--fix]
       - id: ruff-format   # format (black-compatible)
+
+  # ── GitHub Actions workflows ─────────────────────────────────────────────────
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint

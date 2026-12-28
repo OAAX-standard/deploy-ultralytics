@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: "Jobs to run: all, or only the DEEPX job"
+        description: "Jobs to run: all, or only the DEEPX jobs"
         type: choice
         options: [all, deepx]
         default: all
@@ -22,7 +22,7 @@ on:
 jobs:
   test:
     name: test (${{ matrix.target }})
-    # A manual run can leave these jobs out, so that the DEEPX job runs without the GPU job.
+    # A manual run can leave these jobs out, so that the DEEPX jobs run without the GPU job.
     if: inputs.jobs != 'deepx'
     # nvidia-ort needs the paid GPU runner, so it runs on a push to main and on a manual run only:
     # on pull requests, a fork could then use the runner.
@@ -94,6 +94,8 @@ jobs:
     timeout-minutes: 60
     env:
       DEPLOY_ULTRALYTICS_TARGET: deepx
+    outputs:
+      model-key: ${{ steps.plan.outputs.model-key }}
     steps:
       - uses: actions/checkout@v4
 
@@ -102,7 +104,7 @@ jobs:
       # The key holds everything that goes into the conversion. It must not hold the exported or the
       # converted model: both differ in every build. A cache entry cannot be overwritten, so each
       # conversion saves a new one, `<prefix><run id>-<attempt>`. A restore by the prefix gets the newest.
-      # A later job must restore with the same prefix and the same `path` list.
+      # The detect job restores the key that this job names, with the same `path` list.
       - name: Look for a stored model
         id: model
         uses: actions/cache/restore@v6
@@ -198,3 +200,119 @@ jobs:
           FOUND: ${{ steps.saved.outputs.cache-matched-key }}
           SAVED: ${{ steps.plan.outputs.model-key }}
         run: test "$FOUND" = "$SAVED"
+
+  deepx-detect:
+    name: detect (deepx)
+    needs: deepx-convert
+    # Never on pull requests: code from a fork must not reach the self-hosted runner.
+    if: github.event_name != 'pull_request'
+    # A self-hosted runner with a DX-M1, without sudo. Other work shares the computer and its disk:
+    # this job changes no service and writes only in the workspace and the runner's temporary directory.
+    runs-on: [self-hosted, deepx-m1]
+    timeout-minutes: 30
+    env:
+      DEPLOY_ULTRALYTICS_TARGET: deepx
+    steps:
+      # An upgrade of the device must fail here with a clear message, not later with wrong boxes.
+      # The target README names the same versions.
+      - name: Check the DX-RT, driver and firmware versions
+        run: |
+          status=$(dxrt-cli --status 2>&1) || {
+            printf '%s\n' "$status"
+            echo "::error::dxrt-cli --status failed, see its output above"
+            exit 1
+          }
+          printf '%s\n' "$status"
+
+          # check <name> <line that states it> <exact|minimum> <version>
+          # Every line that matches must pass, so that no device goes unchecked.
+          failed=0
+          check() {
+            found=$(printf '%s\n' "$status" | grep -iE "$2" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | tr -d v)
+            required=$4
+            if [ "$3" = minimum ]; then required="$4 or later"; fi
+            if [ -z "$found" ]; then
+              echo "::error::$1: found no version in the output of dxrt-cli --status above, required $required"
+              failed=1
+            fi
+            for version in $found; do
+              if [ "$3" = exact ]; then
+                test "$version" = "$4" && continue
+              else
+                test "$(printf '%s\n' "$4" "$version" | sort -V | head -n 1)" = "$4" && continue
+              fi
+              echo "::error::$1: found $version, required $required"
+              failed=1
+            done
+          }
+          check DX-RT '^DXRT v' exact 3.5.0
+          check 'NPU driver (RT)' 'RT Driver version' minimum 2.7.0
+          check 'NPU driver (PCIe)' 'PCIe Driver version' minimum 2.7.0
+          check Firmware 'FW version' minimum 2.7.6
+          exit "$failed"
+
+      # The runner empties its temporary directory for each job. Thus uv, its cache, its Python and
+      # the test files do not pile up on the device.
+      - name: Keep the home and temporary directories in the runner's temporary directory
+        run: |
+          mkdir "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+          echo "HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+        id: checkout
+
+      # The model that the convert job stored or found, not one that another run stored since.
+      - name: Restore the converted model
+        id: model
+        uses: actions/cache/restore@v6
+        with:
+          path: *model-files
+          key: ${{ needs.deepx-convert.outputs.model-key }}
+          fail-on-cache-miss: true
+
+      - name: Say that the cache holds no model
+        if: failure() && steps.model.outcome == 'failure'
+        env:
+          KEY: ${{ needs.deepx-convert.outputs.model-key }}
+        run: >-
+          echo "::error::No converted model: the cache gave no entry $KEY.
+          Start a manual run with the force option, so that the convert (deepx) job stores a new one."
+
+      # A fixed version: the runner keeps each version of uv that it gets.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.6"
+          python-version: "3.10"
+
+      - name: Install the package
+        run: uv sync --locked --extra test
+
+      # The part of the Walkthrough for the device, as written.
+      - name: Run the Walkthrough for the device
+        run: |
+          awk '/^## /{walk = ($0 == "## Walkthrough"); device = 0} /^### /{device = ($0 == "### On the device")} walk && device' src/deploy_ultralytics/targets/deepx/README.md \
+            | grep '^\(deploy-ultralytics \(fetch\|export\|convert\|detect\) \|export DEPLOY_ULTRALYTICS_RUNTIME=\)' > walkthrough.sh
+          test "$(wc -l < walkthrough.sh)" -eq 3
+          uv run bash -e -x walkthrough.sh
+          test -s test-image.detections.json
+          test -s test-image.annotated.jpg
+          echo "DEPLOY_ULTRALYTICS_RUNTIME=$PWD/runtimes/deepx/libRuntimeLibrary.so" >> "$GITHUB_ENV"
+          echo "DEPLOY_ULTRALYTICS_CONVERTED_MODEL=$PWD/yolov8n.deepx.dxnn" >> "$GITHUB_ENV"
+
+      # The deselected test needs a model input that can be read, and the DEEPX runtime reports none.
+      - name: Run the detect tests
+        shell: bash
+        run: |
+          uv run pytest -rs tests/test_detect.py \
+            --deselect tests/test_detect.py::test_detect_refuses_a_target_config_that_disagrees_with_the_model_input \
+            | tee pytest.log
+          if grep -q '^SKIPPED' pytest.log; then
+            echo "::error::tests were skipped; CI must run every test"
+            exit 1
+          fi
+
+      # The workspace stays between runs: remove the environment, the runtime and the model.
+      - name: Clean the workspace
+        if: always() && steps.checkout.outcome == 'success'
+        run: git clean -ffdxq

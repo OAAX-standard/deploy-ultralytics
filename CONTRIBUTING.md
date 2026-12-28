@@ -49,9 +49,13 @@ The `detect` tests convert the model themselves. On a computer without the toolc
 with a DX-M1, set `DEPLOY_ULTRALYTICS_CONVERTED_MODEL` to a converted model of the target, with its
 model manifest next to it.
 
-CI fails when any test is skipped.
+CI fails when any test is skipped. The `detect (deepx)` job in `.github/workflows/ci.yml`
+deselects one test, `test_detect_refuses_a_target_config_that_disagrees_with_the_model_input`. That
+test needs a model input that `detect` can read. The DEEPX runtime reports none, and a `.dxnn` file
+is not an ONNX file.
 
-CI also runs the lint hooks: file hygiene, and ruff for lint and format. Run them before you push:
+CI also runs the lint hooks: file hygiene, ruff for lint and format, and actionlint for the
+workflows. Run them before you push:
 
 ```sh
 uvx pre-commit run --all-files
