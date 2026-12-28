@@ -45,6 +45,10 @@ The tests use the cpu target. To test another target, fetch it and set
 For a target that names calibration images, also set `DEPLOY_ULTRALYTICS_CALIBRATION` to the folder
 of images that `fetch` prints. Without it, the tests that convert with the real toolchain skip.
 
+The `detect` tests convert the model themselves. On a computer without the toolchain, such as one
+with a DX-M1, set `DEPLOY_ULTRALYTICS_CONVERTED_MODEL` to a converted model of the target, with its
+model manifest next to it.
+
 CI fails when any test is skipped.
 
 CI also runs the lint hooks: file hygiene, and ruff for lint and format. Run them before you push:
