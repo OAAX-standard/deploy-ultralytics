@@ -7,7 +7,8 @@ converted model does the scaling. Detections are judged against the reference de
 of 0.8.
 
 Two computers take part. A PC converts the model, and the computer with the DX-M1 (the device)
-runs it. CI runs the part of the Walkthrough for the PC. `detect` on a DX-M1 is not verified in CI.
+runs it. CI runs the part of the Walkthrough for the PC when it has no stored model for the current
+inputs of the conversion. `detect` on a DX-M1 is not verified in CI.
 
 `convert --target deepx` puts the exported model, the toolchain config and the calibration images
 in a bundle and runs the toolchain image on it. The toolchain config is a template,

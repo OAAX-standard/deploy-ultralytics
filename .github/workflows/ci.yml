@@ -14,6 +14,10 @@ on:
         type: choice
         options: [all, deepx]
         default: all
+      force:
+        description: "DEEPX: convert again, also when a model is stored for the current inputs"
+        type: boolean
+        default: false
 
 jobs:
   test:
@@ -93,23 +97,62 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The convert tests run only when no stored model matches, so the key also holds their files.
+      # The converted model and its manifest are one cache entry, so they are stored and restored together.
+      # The key holds everything that goes into the conversion. It must not hold the exported or the
+      # converted model: both differ in every build. A cache entry cannot be overwritten, so each
+      # conversion saves a new one, `<prefix><run id>-<attempt>`. A restore by the prefix gets the newest.
+      # A later job must restore with the same prefix and the same `path` list.
+      - name: Look for a stored model
+        id: model
+        uses: actions/cache/restore@v6
+        with:
+          path: &model-files |
+            yolov8n.deepx.dxnn
+            yolov8n.deepx.manifest.json
+          key: deepx-model-${{ hashFiles('uv.lock', 'pyproject.toml', 'src/deploy_ultralytics/__init__.py', 'src/deploy_ultralytics/__main__.py', 'src/deploy_ultralytics/cli.py', 'src/deploy_ultralytics/target.py', 'src/deploy_ultralytics/fetch.py', 'src/deploy_ultralytics/export.py', 'src/deploy_ultralytics/convert.py', 'src/deploy_ultralytics/targets/deepx/**', 'tests/conftest.py', 'tests/helpers.py', 'tests/test_convert.py') }}-
+          lookup-only: ${{ inputs.force == true }}
+
+      # With a stored model, the job ends here: no toolchain download, no conversion and no convert tests,
+      # which need the toolchain. The notice says so on the page of the run.
+      - name: Decide whether to convert
+        id: plan
+        env:
+          FORCE: ${{ inputs.force == true }}
+          STORED: ${{ steps.model.outputs.cache-matched-key }}
+          NEW: ${{ steps.model.outputs.cache-primary-key }}${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          if [ "$FORCE" = true ] || [ -z "$STORED" ]; then
+            echo "convert=true" >> "$GITHUB_OUTPUT"
+            echo "model-key=$NEW" >> "$GITHUB_OUTPUT"
+          else
+            test -s yolov8n.deepx.dxnn
+            test -s yolov8n.deepx.manifest.json
+            echo "::notice title=No conversion and no convert tests::Restored the stored model $STORED. Start a manual run with the force option to convert and test again."
+            echo "model-key=$STORED" >> "$GITHUB_OUTPUT"
+          fi
+
       # The toolchain archive and its image need more space than the runner has free.
       - name: Free disk space
+        if: steps.plan.outputs.convert == 'true'
         run: |
           df -h /
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
 
       - uses: astral-sh/setup-uv@v6
+        if: steps.plan.outputs.convert == 'true'
         with:
           python-version: "3.10"
 
       - name: Install the package
+        if: steps.plan.outputs.convert == 'true'
         run: uv sync --locked --extra test
 
       # The part of the Walkthrough for the PC, as written. Its fetch also provides the calibration
       # images and the toolchain image the convert tests need.
       - name: Run the Walkthrough for the PC
+        if: steps.plan.outputs.convert == 'true'
         run: |
           awk '/^## /{walk = ($0 == "## Walkthrough"); pc = 0} /^### /{pc = ($0 == "### On the PC")} walk && pc' src/deploy_ultralytics/targets/deepx/README.md \
             | grep '^deploy-ultralytics \(fetch\|export\|convert\|detect\) ' > walkthrough.sh
@@ -121,6 +164,7 @@ jobs:
 
       # A convert test skips when the toolchain image or the calibration images are missing: fail then.
       - name: Run the convert tests
+        if: steps.plan.outputs.convert == 'true'
         shell: bash
         run: |
           uv run pytest -rs tests/test_convert.py | tee pytest.log
@@ -128,3 +172,29 @@ jobs:
             echo "::error::tests were skipped; CI must run every test"
             exit 1
           fi
+
+      # Only a model that passed the tests is stored, else the next run would take it and test nothing.
+      - name: Store the model
+        if: steps.plan.outputs.convert == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: *model-files
+          key: ${{ steps.plan.outputs.model-key }}
+
+      # A failed save is only a warning, and a later job would then find no model: fail here instead.
+      # Another run can store a model at any time, so this looks for the key of this run.
+      - name: Look for the model of this run
+        if: steps.plan.outputs.convert == 'true'
+        id: saved
+        uses: actions/cache/restore@v6
+        with:
+          path: *model-files
+          key: ${{ steps.plan.outputs.model-key }}
+          lookup-only: true
+
+      - name: Check that the cache holds the model of this run
+        if: steps.plan.outputs.convert == 'true'
+        env:
+          FOUND: ${{ steps.saved.outputs.cache-matched-key }}
+          SAVED: ${{ steps.plan.outputs.model-key }}
+        run: test "$FOUND" = "$SAVED"
