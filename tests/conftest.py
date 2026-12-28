@@ -11,6 +11,8 @@ from deploy_ultralytics.detect import RUNTIME_ENV_VAR
 
 # The folder of calibration images for a target that names them, as `fetch` prints it.
 CALIBRATION_ENV_VAR = "DEPLOY_ULTRALYTICS_CALIBRATION"
+# A model already converted for the target, for a computer without the toolchain; its manifest is beside it.
+CONVERTED_MODEL_ENV_VAR = "DEPLOY_ULTRALYTICS_CONVERTED_MODEL"
 
 # A toolchain stand-in: it "converts" its input by copying it to the output directory, so the
 # converted model of a bundle target is the bundle the toolchain received.
@@ -71,8 +73,19 @@ def calibration_args():
 
 
 @pytest.fixture(scope="session")
-def converted_model(exported_model, toolchain_image, calibration_args, tmp_path_factory):
-    """The exported model converted for the target, the only model its runtime loads."""
+def converted_model(request, tmp_path_factory):
+    """The model converted for the target, the only model its runtime loads.
+
+    A ready model is taken as it is. Otherwise the fixtures of the conversion are requested here,
+    not as arguments, so that a ready model needs neither an export nor the toolchain.
+    """
+    ready = os.environ.get(CONVERTED_MODEL_ENV_VAR)
+    if ready:
+        assert Path(ready).is_file(), f"{CONVERTED_MODEL_ENV_VAR}={ready} is not a file"
+        return Path(ready).resolve()
+    exported_model = request.getfixturevalue("exported_model")
+    request.getfixturevalue("toolchain_image")
+    calibration_args = request.getfixturevalue("calibration_args")
     out = tmp_path_factory.mktemp("converted")
     args = ["--target", TARGET_NAME, "--output", str(out), *calibration_args]
     result = run(out, "convert", *args, str(exported_model))
