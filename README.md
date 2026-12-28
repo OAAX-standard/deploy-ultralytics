@@ -7,9 +7,10 @@ Run an Ultralytics YOLO detection model on several AI accelerators through
 only the conversion step differs.
 
 > Status: on every push, CI runs the Walkthrough and the test suite of the CPU and Intel targets.
-> On every push to `main`, CI also runs them for the NVIDIA target on a GPU, and it converts the
-> model for the DEEPX target. The CPU, Intel and NVIDIA targets are verified. For DEEPX, `detect`
-> is pending; see [Targets](#targets).
+> On every push to `main`, CI also runs them for the NVIDIA target on a GPU. For the DEEPX target,
+> CI runs `detect` on a DX-M1. It converts the model only when it has no stored model for the
+> current inputs of the conversion and its tests. All four targets are verified; see
+> [Targets](#targets).
 
 ## Walkthrough
 
@@ -181,7 +182,7 @@ the variable is not set.
 | [CPU](src/deploy_ultralytics/targets/cpu/README.md#walkthrough) | export -> convert -> detect verified in CI |
 | [Intel](src/deploy_ultralytics/targets/intel/README.md#walkthrough) | export -> convert -> detect verified in CI |
 | [NVIDIA](src/deploy_ultralytics/targets/nvidia-ort/README.md#walkthrough) | export -> convert -> detect verified in CI on a T4 GPU |
-| [DEEPX](src/deploy_ultralytics/targets/deepx/README.md#walkthrough) | export -> convert verified in CI; detect pending |
+| [DEEPX](src/deploy_ultralytics/targets/deepx/README.md#walkthrough) | export -> convert -> detect verified in CI on a DX-M1 |
 
 The Intel runtime reports the model input, and `detect` checks against that report. The CPU runtime
 does not report it, so `detect` reads the input from the converted model, which is an ONNX file.
