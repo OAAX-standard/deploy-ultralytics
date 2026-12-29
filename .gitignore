@@ -17,3 +17,5 @@ calibration/
 *.annotated.jpg
 *.detections.json
 runtime.log
+runtime.*.log
+[0-9]*.blob
